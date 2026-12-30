@@ -172,7 +172,7 @@ footer{color:var(--mut);text-align:center;padding:44px 20px;font-size:14px}
 const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const CATS=["microcontroller","sensor","motor","display","led","passive","communication","power","robotics","accessory"];
 const CATL={microcontroller:"Microcontrollers",sensor:"Sensors",motor:"Motors & actuators",display:"Displays",led:"LEDs",passive:"Passive components",communication:"Communication modules",power:"Power components",robotics:"Robotics",accessory:"Accessories"};
-let inv=JSON.parse(localStorage.getItem("cm_inv")||"[]"), saved=JSON.parse(localStorage.getItem("cm_saved")||"[]"), imgs=[], pending=[];
+let inv=JSON.parse(localStorage.getItem("cm_inv")||"[]"), saved=JSON.parse(localStorage.getItem("cm_saved")||"[]"), imgs=JSON.parse(sessionStorage.getItem("cm_imgs")||"[]"), pending=[];
 function toast(m){$("toast").textContent=m;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",4200)}
 function saveInv(){localStorage.setItem("cm_inv",JSON.stringify(inv));renderInv()}
 fetch("/api/health").then(r=>r.json()).then(h=>{$("modePill").textContent=h.ai_configured?("● Live AI · "+h.model):"○ Demo mode — no API key";
@@ -209,11 +209,24 @@ async function addFiles(list){for(const f of [...list]){if(imgs.length>=4)return
 function compress(f){return new Promise(res=>{const img=new Image();img.onload=()=>{const s=Math.min(1,1400/Math.max(img.width,img.height));
  const c=document.createElement("canvas");c.width=img.width*s;c.height=img.height*s;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
  res(c.toDataURL("image/jpeg",.82))};img.src=URL.createObjectURL(f)})}
-function renderThumbs(){$("thumbs").innerHTML=imgs.map((u,i)=>`<div class="thumb"><img src="${u}"><button onclick="imgs.splice(${i},1);renderThumbs()">✕</button></div>`).join("")}
-async function api(path,body){const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
- const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||("Request failed "+r.status));return d}
-$("analyzeBtn").onclick=async()=>{if(!imgs.length)return toast("Upload at least one photo first");
- $("scanOut").innerHTML='<p><span class="spin"></span> AI vision is examining your components…</p>';
+function renderThumbs(){try{sessionStorage.setItem("cm_imgs",JSON.stringify(imgs))}catch(e){} $("thumbs").innerHTML=imgs.map((u,i)=>`<div class="thumb"><img src="${u}"><button onclick="imgs.splice(${i},1);renderThumbs()">✕</button></div>`).join("")}
+renderThumbs();
+const inFlight={};
+async function api(path,body){
+ if(inFlight[path])throw new Error("Already working — please wait a moment.");
+ inFlight[path]=true;
+ try{const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(d.code==="ai_busy"?"AI services are temporarily unavailable. Your uploaded components are saved. Please try again shortly.":(d.error||"Request failed. Please try again shortly."));e.code=d.code;throw e}
+  return d}
+ finally{delete inFlight[path]}}
+function busy(btn,out,msg){btn.disabled=true;const old=btn.textContent;btn.textContent="⏳ Working…";
+ out.innerHTML='<p><span class="spin"></span> '+msg+'</p>';
+ const t=setTimeout(()=>{out.innerHTML='<p><span class="spin"></span> AI is currently busy. We\'re trying another available model.</p>'},5000);
+ return()=>{clearTimeout(t);btn.disabled=false;btn.textContent=old}}
+function errBox(e,btnId){return `<div class="warn">${esc(e.message)} <button class="btn2" onclick="document.getElementById('${btnId}').click()">↻ Retry</button></div>`}
+$("analyzeBtn").onclick=async()=>{if(inFlight["/api/analyze"])return;if(!imgs.length)return toast("Upload at least one photo first");
+ const done=busy($("analyzeBtn"),$("scanOut"),"AI vision is examining your components…");
  try{const d=await api("/api/analyze",{images:imgs});pending=d.components||[];
   $("scanOut").innerHTML=`<p class="mut">${esc(d.image_summary||"")} <span class="tag">model: ${esc(d.model||"")}</span></p>
   ${(d.follow_up_questions||[]).map(q=>`<p class="mut">❓ ${esc(q)}</p>`).join("")}
@@ -225,7 +238,7 @@ $("analyzeBtn").onclick=async()=>{if(!imgs.length)return toast("Upload at least 
    <label>Qty</label><input id="p-q-${i}" type="number" value="${c.quantity}" min="1">
    <p class="mut">${esc(c.function)}<br><i>${esc(c.evidence)} ${esc(c.notes)}</i></p>
    <button class="btn2" onclick="confirmOne(${i},this)">Confirm & add</button></div>`).join("")}</div>`;
- }catch(e){$("scanOut").innerHTML=`<div class="warn">${esc(e.message)} <button class="btn2" onclick="document.getElementById('analyzeBtn').click()">Retry</button></div>`}};
+ }catch(e){$("scanOut").innerHTML=errBox(e,"analyzeBtn")}finally{done()}};
 window.confirmOne=(i,btn)=>{inv.push({name:$("p-n-"+i).value.trim(),category:$("p-c-"+i).value,quantity:+$("p-q-"+i).value||1});saveInv();btn.textContent="✓ Added";btn.disabled=true;toast("Added to inventory")};
 $("demoBtn").onclick=()=>{inv=[["Arduino Uno R3","microcontroller",1],["ESP32 DevKit","microcontroller",1],["HC-SR04 ultrasonic sensor","sensor",2],["DHT22 temperature sensor","sensor",1],["PIR motion sensor","sensor",1],["Servo motor SG90","motor",2],["DC motor","motor",2],["L298N motor driver","robotics",1],["OLED display 0.96","display",1],["LED assortment","led",20],["Relay module","power",1],["Buzzer","accessory",2],["Soil moisture sensor","sensor",1],["Breadboard","accessory",1]].map(([name,category,quantity])=>({name,category,quantity,demo:true}));saveInv();toast("Demo inventory loaded (labelled demo data)")};
 // ---- Inventory ----
@@ -254,17 +267,17 @@ function projCard(p,i,store){const m=p.owned||p.missing?{owned:p.owned||[],missi
  <p class="mut">${m.missing.length?"Almost there — a few parts missing.":"🎉 Ready to build with your kit!"}</p>
  <button class="btn2" onclick="openWS('${store}',${i})">🛠 Build This</button></div>`}
 let aiProjects=[],ideaProjects=[];
-$("discoverBtn").onclick=async()=>{if(!inv.length)return toast("Add inventory first");
- $("projGrid").innerHTML='<p><span class="spin"></span> AI is inventing projects from your components…</p>';
+$("discoverBtn").onclick=async()=>{if(inFlight["/api/projects"])return;if(!inv.length)return toast("Add inventory first");
+ const done=busy($("discoverBtn"),$("projGrid"),"AI is inventing projects from your components…");
  try{const d=await api("/api/projects",{inventory:inv,mode:$("mode").value,skill:$("skill").value,duration:$("dur").value});
   aiProjects=d.projects;$("projGrid").innerHTML=aiProjects.map((p,i)=>projCard(p,i,"ai")).join("")}
- catch(e){$("projGrid").innerHTML=`<div class="warn">${esc(e.message)}<br>Showing starter ideas instead — these are <b>not</b> AI results.</div>`+TEMPLATES.map((p,i)=>projCard(p,i,"tpl")).join("")}};
+ catch(e){$("projGrid").innerHTML=errBox(e,"discoverBtn")+`<p class="mut">Starter ideas below — these are <b>not</b> AI results.</p>`+TEMPLATES.map((p,i)=>projCard(p,i,"tpl")).join("")}finally{done()}};
 $("matchBtn").onclick=()=>{$("projGrid").innerHTML=[...TEMPLATES].sort((a,b)=>match(a).missing.length-match(b).missing.length).map(p=>projCard(p,TEMPLATES.indexOf(p),"tpl")).join("")};
-$("ideaBtn").onclick=async()=>{if(!$("ideaTxt").value.trim())return toast("Describe your invention first");
- $("ideaGrid").innerHTML='<p><span class="spin"></span> Designing…</p>';
+$("ideaBtn").onclick=async()=>{if(inFlight["/api/idea"])return;if(!$("ideaTxt").value.trim())return toast("Describe your invention first");
+ const done=busy($("ideaBtn"),$("ideaGrid"),"Designing your invention…");
  try{const d=await api("/api/idea",{idea:$("ideaTxt").value,inventory:inv,skill:$("skill").value});
   ideaProjects=d.projects;$("ideaGrid").innerHTML=ideaProjects.map((p,i)=>projCard(p,i,"idea")).join("")}
- catch(e){$("ideaGrid").innerHTML=`<div class="warn">${esc(e.message)}</div>`}};
+ catch(e){$("ideaGrid").innerHTML=errBox(e,"ideaBtn")}finally{done()}};
 $("tplGrid").innerHTML=TEMPLATES.map((p,i)=>projCard(p,i,"tpl")).join("");
 // ---- Workspace + blueprint ----
 window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProjects[i]:ideaProjects[i];if(!p)return;
