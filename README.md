@@ -16,9 +16,9 @@ wiring, a circuit blueprint, Arduino code, testing and safety.
   "eyes" sensor, motor + wheel, glowing LEDs, resistor and battery that bob,
   spin and follow your mouse/finger. Performance-capped (DPR limit, pauses
   off-screen, respects `prefers-reduced-motion`, graceful gradient fallback).
-- **Gemini-powered AI (OpenRouter free fallback)** — real multimodal image understanding + project
-  generation on free models (`openrouter/free`, vision model auto-discovered
-  from the catalogue), structured JSON validated server-side only.
+- **Gemini-powered AI** — real multimodal image understanding + project
+  generation via the official Google Gemini API, structured JSON validated
+  server-side only.
 - **Exciting project cards** — colourful art banners, difficulty colour coding
   (green Beginner / yellow Intermediate / red Advanced), owned ✓ / missing tags,
   and a clear **🛠 Build This** action.
@@ -39,36 +39,41 @@ wiring, a circuit blueprint, Arduino code, testing and safety.
 
 ## Architecture
 Single Cloudflare Worker (free plan): static assets from `public/` + API routes
-in `src/worker.js`. All AI calls (Gemini primary, OpenRouter fallback) are server-side; the key never reaches the
+in `src/worker.js`. All AI calls go to the Google Gemini API server-side; the key never reaches the
 browser or this repo. GitHub Pages alone cannot do this securely — it can only
 host the static demo.
 
 ```
-Browser ──► Cloudflare Worker ──► Gemini API (primary) ──► OpenRouter free (fallback)
-              ├─ /api/health    mode + model (no secret exposed)
-              ├─ /api/analyze   vision: input_text + input_image data URLs
+Browser ──► Cloudflare Worker ──► Google Gemini API (generateContent)
+              ├─ /api/health    mode + model; ?test=1 real text call, ?test=image image call
+              ├─ /api/analyze   vision: inlineData base64 image parts
               ├─ /api/projects  project generation, structured JSON
               └─ /api/idea      idea-to-invention
 ```
 
-## AI integration (Gemini primary, OpenRouter fallback)
-- Endpoint: `POST https://openrouter.ai/api/v1/responses`
-- Primary: Google Gemini, secret `GEMINI_API_KEY`, model env `GEMINI_MODEL`
-  default `gemini-2.5-flash-lite` (free tier, vision-capable; falls back through
-  `gemini-2.5-flash`, `gemini-2.0-flash` on 429/5xx). Get a free key at
-  Google AI Studio (aistudio.google.com/apikey).
-- Fallback: OpenRouter, model env `OPENROUTER_MODEL`, default `openrouter/free`. For image scans the
-  worker discovers a **free vision-capable** model from the OpenRouter model
-  catalogue (image input + zero pricing / `:free` variant). It never silently
-  switches to a paid model and has no paid fallback.
-- **Structured JSON**: prompt-constrained JSON for component scans and project
-  ideas, one repair retry on invalid JSON, then server-side
+## AI integration (Google Gemini API only)
+- Endpoint: `POST https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent`
+  with the `x-goog-api-key` header (secret `GEMINI_API_KEY`, server-side only).
+- Model env `GEMINI_MODEL`, default `gemini-2.5-flash-lite` (free tier, text +
+  image input). On rate-limit/server errors the worker makes ONE retry on
+  `gemini-2.5-flash`; it never switches to a paid model or another provider.
+- Images are sent as Gemini `inlineData` parts (`mimeType` + base64 `data`)
+  after MIME/size validation. `thinkingConfig.thinkingBudget` is 0 so 2.5
+  Flash models answer structured-JSON requests quickly instead of spending
+  the output budget on thinking tokens.
+- **Structured JSON**: `responseMimeType: application/json`, then server-side
   validation/sanitisation before anything is rendered.
-- If the API is unavailable or returns invalid output, the UI shows a clear
-  error with a Retry button — AI success is never pretended.
+- **Real diagnostics**: failures return a stable category — `rate_limited`
+  (429), `auth` (401/403), `model_not_found` (404), `invalid_request` (400),
+  `provider_unavailable` (5xx), `timeout`, `network`, `invalid_image`,
+  `bad_output` (empty/truncated/malformed JSON), `refusal` — with a friendly
+  explanation. Server logs record model, status, category, attempt and
+  duration; never the API key or image contents.
+- **Connection test**: `GET /api/health?test=1` makes a real Gemini text call
+  and returns status/model/response time; `?test=image` tests image input.
 - Protections: same-origin CORS, per-IP rate limit, image type/size/count
-  validation, client-side resize/compression, request timeouts, no secret
-  logging, no key in frontend code.
+  validation, client-side resize/compression, request timeouts, duplicate
+  request prevention in the UI, no secret logging, no key in frontend code.
 
 ## Run locally
 ```bash
@@ -79,7 +84,6 @@ npx wrangler dev
 ## Deploy (free)
 1. Create a free Cloudflare account; install wrangler: `npm i -g wrangler`, `wrangler login`
 2. `wrangler secret put GEMINI_API_KEY` ← paste your Gemini key (server-side secret).
-   Optionally also `wrangler secret put OPENROUTER_API_KEY` for fallback.
    Or dashboard: Workers & Pages → circuitmind → Settings → Variables and
    Secrets → add secret `GEMINI_API_KEY`.
 3. `npx wrangler deploy` → public `https://circuitmind.<your-subdomain>.workers.dev`
@@ -87,10 +91,8 @@ npx wrangler dev
 ## Environment variables
 | Name | Where | Default |
 |---|---|---|
-| `GEMINI_API_KEY` | Worker **secret** only | — (primary; demo mode without any key) |
+| `GEMINI_API_KEY` | Worker **secret** only | — (demo mode without it) |
 | `GEMINI_MODEL` | Worker var | `gemini-2.5-flash-lite` |
-| `OPENROUTER_API_KEY` | Worker **secret** only | — (fallback) |
-| `OPENROUTER_MODEL` | Worker var | `openrouter/free` |
 
 ## Known limitations
 - AI quality depends on photo clarity and free-model availability (it can
@@ -108,12 +110,8 @@ Low-voltage DC only. Never connect mains to hobby circuits. Verify pin voltage
 (3.3V vs 5V), polarity, and motor-driver requirements before powering.
 
 ## Rate-limit / 429 handling
-Free OpenRouter models have provider capacity limits, so a single model can
-return HTTP 429. The Worker discovers free models from the OpenRouter
-catalogue (vision requests only go to image-capable free models), tries up
-to 6 compatible free models with exponential backoff + jitter, respects
-short `Retry-After` headers, and never falls back to a paid model. Auth
-failures stop immediately. If every free model is busy the API returns
-503 `ai_busy` and the UI keeps uploaded images/inventory with a Retry
-button. Diagnostics log model, status, category, attempt and duration —
-never the API key or image contents.
+Gemini free tier has per-minute/per-day quotas. On HTTP 429 the worker makes
+one retry on the fallback Gemini model and otherwise returns category
+`rate_limited` with a clear message; uploaded images and inventory are kept
+in the browser and a Retry button is shown. Auth/invalid-request errors are
+never retried and surface with their real category.
