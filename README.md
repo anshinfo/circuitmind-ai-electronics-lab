@@ -58,11 +58,11 @@ Browser ──► Cloudflare Worker ──► Google Gemini API (generateContent
   image input). On rate-limit/server errors the worker makes ONE retry on
   `gemini-4-hydrogen`; it never switches to a paid model or another provider.
 - Images are sent as Gemini `inlineData` parts (`mimeType` + base64 `data`)
-  after MIME/size validation. `thinkingConfig.thinkingBudget` is 0 so 2.5
-  Flash models answer structured-JSON requests quickly instead of spending
-  the output budget on thinking tokens.
-- **Structured JSON**: `responseMimeType: application/json`, then server-side
-  validation/sanitisation before anything is rendered.
+  after MIME/size validation. `generationConfig` is deliberately minimal
+  (`maxOutputTokens` only): `gemini-3.5-flash-lite` rejects `thinkingConfig`
+  and other optional fields with HTTP 400 "invalid argument".
+- **Structured JSON**: enforced by prompt + server-side parse/validation/
+  sanitisation before anything is rendered.
 - **Real diagnostics**: failures return a stable category — `rate_limited`
   (429), `auth` (401/403), `model_not_found` (404), `invalid_request` (400),
   `provider_unavailable` (5xx), `timeout`, `network`, `invalid_image`,
