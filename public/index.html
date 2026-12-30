@@ -1,0 +1,402 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CircuitMind — Snap your components. Invent something amazing!</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
+<meta name="description" content="AI identifies your electronics, builds your inventory, and invents projects from what you own.">
+<style>
+:root{--bg:#fff8ec;--ink:#23204a;--mut:#6b6690;--card:#ffffff;--line:#eee3ff;
+--coral:#ff6b6b;--sun:#ffb703;--mint:#06d6a0;--sky:#4cc9f0;--grape:#7b5cff;--pink:#ff7ac6}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;font-family:"Baloo 2","Nunito",ui-rounded,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);
+background:
+ radial-gradient(560px 380px at 8% -4%,#ffe3ec 0,transparent 60%),
+ radial-gradient(620px 420px at 96% 2%,#d9f6ff 0,transparent 60%),
+ radial-gradient(700px 500px at 50% 108%,#e7e0ff 0,transparent 60%),var(--bg)}
+a{color:var(--grape)}
+nav{position:sticky;top:10px;z-index:20;margin:10px auto 0;max-width:1160px;padding:0 14px}
+.nav{background:rgba(255,255,255,.88);backdrop-filter:blur(12px);border:3px solid #fff;border-radius:999px;
+ box-shadow:0 10px 30px rgba(123,92,255,.16);padding:10px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.logo{font-weight:800;font-size:24px;letter-spacing:-.5px;display:flex;align-items:center;gap:9px}
+.logo i{width:34px;height:34px;border-radius:12px;display:grid;place-items:center;font-style:normal;color:#fff;
+ background:conic-gradient(from 210deg,var(--coral),var(--sun),var(--mint),var(--sky),var(--grape),var(--coral));
+ box-shadow:0 6px 14px rgba(255,107,107,.4);animation:bob 3.2s ease-in-out infinite}
+.logo span{color:var(--grape)}
+.nav a{color:var(--ink);text-decoration:none;margin-left:14px;font-size:15px;font-weight:700;padding:6px 10px;border-radius:999px}
+.nav a:hover{background:#f1eaff}
+.wrap{max-width:1160px;margin:auto;padding:10px 18px 70px}
+.hero{padding:34px 0 10px;display:grid;grid-template-columns:1.05fr .95fr;gap:24px;align-items:center}
+@media(max-width:820px){.hero{grid-template-columns:1fr;text-align:center}}
+h1{font-size:clamp(40px,6vw,70px);line-height:1.02;letter-spacing:-1.5px;margin:14px 0}
+.grad{background:linear-gradient(92deg,var(--coral),var(--pink) 45%,var(--grape));-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--mut);font-size:19px;line-height:1.6;max-width:560px}
+@media(max-width:820px){.sub{margin:auto}}
+.btn{background:linear-gradient(92deg,var(--coral),#ff8e53);color:#fff;border:0;padding:15px 26px;border-radius:999px;
+ font:inherit;font-weight:800;cursor:pointer;font-size:16px;box-shadow:0 8px 0 #e04e4e,0 16px 26px rgba(255,107,107,.35);transition:.15s}
+.btn:hover{transform:translateY(-2px) rotate(-.5deg)} .btn:active{transform:translateY(4px);box-shadow:0 3px 0 #e04e4e}
+.btn2{background:#fff;color:var(--ink);border:3px solid var(--line);padding:12px 20px;border-radius:999px;
+ font:inherit;font-weight:800;cursor:pointer;box-shadow:0 5px 0 var(--line);transition:.15s}
+.btn2:hover{transform:translateY(-2px);border-color:#d8c8ff}
+.btn:disabled{opacity:.55}
+.pill{display:inline-block;background:#fff;border:2px solid var(--line);border-radius:999px;padding:6px 14px;color:var(--mut);font-size:13px;font-weight:700}
+#stage{position:relative;height:430px;border-radius:36px;overflow:hidden;
+ background:linear-gradient(160deg,#2b2a6b,#4a3aff 55%,#7b5cff);border:4px solid #fff;
+ box-shadow:0 24px 50px rgba(74,58,255,.35)}
+#stage canvas{display:block;width:100%;height:100%}
+.stage-tag{position:absolute;left:16px;bottom:14px;background:rgba(255,255,255,.92);border-radius:999px;
+ padding:7px 14px;font-size:13px;font-weight:800;color:var(--ink);pointer-events:none}
+.stage-hint{position:absolute;right:16px;top:14px;background:rgba(255,255,255,.2);color:#fff;border-radius:999px;
+ padding:6px 12px;font-size:12px;font-weight:700;pointer-events:none}
+@media(max-width:820px){#stage{height:330px}}
+.steps{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:30px 0 6px}
+@media(max-width:820px){.steps{grid-template-columns:repeat(2,1fr)}}
+.step{background:#fff;border-radius:24px;padding:16px 14px;text-align:center;border:3px solid #fff;
+ box-shadow:0 10px 24px rgba(35,32,74,.08);transition:.2s}
+.step:hover{transform:translateY(-5px) rotate(-1deg)}
+.step b{display:grid;place-items:center;width:42px;height:42px;margin:0 auto 8px;border-radius:50%;color:#fff;font-size:19px}
+.step:nth-child(1) b{background:var(--coral)}.step:nth-child(2) b{background:var(--sun)}
+.step:nth-child(3) b{background:var(--mint)}.step:nth-child(4) b{background:var(--sky)}
+.step:nth-child(5) b{background:var(--grape)}
+.step span{font-weight:800;font-size:15px}.step p{margin:4px 0 0;color:var(--mut);font-size:13px;line-height:1.4}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(262px,1fr));gap:18px}
+.card{background:var(--card);border:3px solid #fff;border-radius:28px;padding:20px;
+ box-shadow:0 12px 28px rgba(35,32,74,.09);transition:.2s;position:relative;overflow:hidden}
+.card:hover{transform:translateY(-5px) rotate(-.4deg);box-shadow:0 20px 36px rgba(35,32,74,.14)}
+.card h3{margin:8px 0 6px;font-size:20px}.mut{color:var(--mut);line-height:1.55;font-size:14.5px}
+.art{height:104px;border-radius:20px;display:grid;place-items:center;font-size:44px;margin:-4px -4px 12px;color:#fff;
+ text-shadow:0 3px 10px rgba(0,0,0,.18)}
+.art::after{content:"";position:absolute;inset:auto -30px -46px auto;width:110px;height:110px;border-radius:50%;
+ background:rgba(255,255,255,.35)}
+section{margin-top:52px}h2{font-size:clamp(28px,4vw,38px);letter-spacing:-.8px;margin:0 0 6px}
+.kicker{font-weight:800;text-transform:uppercase;letter-spacing:1.6px;font-size:12px;color:var(--coral)}
+.drop{border:4px dashed #ffc2d1;border-radius:32px;padding:40px 20px;text-align:center;background:#fff5f8;cursor:pointer;transition:.2s}
+.drop:hover,.drop.over{background:#ffeef5;transform:scale(1.005)}
+.drop .big{font-size:54px;animation:bob 2.6s ease-in-out infinite;display:inline-block}
+@keyframes bob{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-8px) rotate(2deg)}}
+input,select,textarea{background:#fff;color:var(--ink);border:3px solid var(--line);border-radius:16px;
+ padding:11px 13px;width:100%;font:inherit}
+input:focus,select:focus,textarea:focus{outline:3px solid #cdbfff;border-color:var(--grape)}
+label{font-size:13px;color:var(--mut);display:block;margin:10px 0 5px;font-weight:700}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:end}.row>*{flex:1;min-width:160px}
+.thumbs{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px}.thumb{position:relative}
+.thumb img{width:150px;height:110px;object-fit:cover;border-radius:20px;border:4px solid #fff;box-shadow:0 10px 20px rgba(35,32,74,.16)}
+.thumb button{position:absolute;top:6px;right:6px;border-radius:50%;border:0;width:28px;height:28px;cursor:pointer;
+ background:var(--coral);color:#fff;font-weight:800}
+.tag{display:inline-block;background:#eef4ff;color:#3556c9;border-radius:999px;padding:4px 11px;font-size:12px;margin:2px;font-weight:700}
+.tag.miss{background:#ffe3ec;color:#c9184a}.tag.ok{background:#d9fbe9;color:#047857}
+.tag.beginner{background:#d9fbe9;color:#047857}.tag.intermediate{background:#fff3c4;color:#92600a}
+.tag.advanced{background:#ffe0e0;color:#b91c1c}
+pre{background:#23204a;color:#e8e4ff;border-radius:18px;padding:16px;overflow:auto;font-size:13px;line-height:1.5}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;
+ padding:14px 22px;border-radius:999px;display:none;z-index:60;max-width:92vw;font-weight:700;box-shadow:0 16px 34px rgba(35,32,74,.3)}
+dialog{background:#fffdf7;color:var(--ink);border:4px solid #fff;border-radius:32px;max-width:920px;width:94vw;
+ max-height:92vh;overflow:auto;box-shadow:0 30px 70px rgba(35,32,74,.35)}
+dialog::backdrop{background:rgba(35,32,74,.55);backdrop-filter:blur(4px)}
+.stats{display:flex;gap:14px;flex-wrap:wrap;margin:14px 0}
+.stat{background:#fff;border-radius:24px;padding:16px 24px;box-shadow:0 10px 24px rgba(35,32,74,.08);font-weight:700;color:var(--mut)}
+.stat b{font-size:30px;display:block;color:var(--ink)}
+.spin{width:18px;height:18px;border:3px solid var(--line);border-top-color:var(--coral);border-radius:50%;
+ animation:s 1s linear infinite;display:inline-block;vertical-align:-3px}@keyframes s{to{transform:rotate(360deg)}}
+svg text{fill:#fff;font-size:12px;font-weight:700}
+.warn{background:#fff7db;border:3px solid #ffe08a;border-radius:22px;padding:16px;color:#7a5b00;font-size:14.5px;margin:12px 0}
+footer{color:var(--mut);text-align:center;padding:44px 20px;font-size:14px}
+.mobilebar{display:none}
+@media(max-width:720px){.nav a{display:none}.mobilebar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:40;
+ background:rgba(255,255,255,.95);border-radius:999px;box-shadow:0 16px 36px rgba(35,32,74,.25);padding:8px;justify-content:space-around}
+ .mobilebar a{text-decoration:none;font-size:12px;font-weight:800;color:var(--ink);text-align:center;padding:6px 8px;border-radius:999px}
+ .mobilebar a:active{background:#f1eaff}body{padding-bottom:76px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style></head><body>
+<nav><div class="nav"><div class="logo"><i>⚡</i>Circuit<span>Mind</span></div><div>
+<a href="#scan">Scan</a><a href="#inventory">Inventory</a><a href="#discover">Discover</a><a href="#idea">Invent</a><a href="#templates">Ideas</a>
+<span class="pill" id="modePill">checking AI…</span></div></div></nav>
+<div class="wrap">
+<header class="hero"><div>
+<span class="pill">🤖 AI electronics lab for curious minds</span>
+<h1>Snap your components.<br><span class="grad">Invent something amazing!</span></h1>
+<p class="sub">Take a photo of your Arduino, sensors and motors. AI spots what you have, then dreams up fun things you can build — with wiring and code.</p>
+<p style="margin-top:26px"><a href="#scan"><button class="btn">📸 Scan My Components</button></a> <a href="#templates"><button class="btn2">💡 Explore Inventions</button></a></p>
+<p class="mut"><b>Your components. Your imagination. Your next invention.</b></p></div>
+<div id="stage" aria-label="Interactive 3D electronics scene"><span class="stage-hint">move your mouse / finger ✨</span><span class="stage-tag">🧩 Your desk is full of inventions</span></div>
+</header>
+<div class="steps" aria-label="How CircuitMind works">
+<div class="step"><b>1</b><span>📸 Upload</span><p>Photo of your electronics</p></div>
+<div class="step"><b>2</b><span>🤖 AI spots it</span><p>Boards, sensors & motors</p></div>
+<div class="step"><b>3</b><span>🧰 Your kit</span><p>Confirm what you own</p></div>
+<div class="step"><b>4</b><span>💡 Discover</span><p>Ideas you can really build</p></div>
+<div class="step"><b>5</b><span>🛠 Build it</span><p>Wiring, code & testing</p></div></div>
+
+
+
+<section id="scan"><p class="kicker">Step 1 · Snap</p><h2>📸 What have you got?</h2><p class="mut">Spread your components out, take a clear photo, and drop it here.</p>
+<div id="demoWarn"></div>
+<div class="drop" id="drop"><span class="big">📸</span><br><b>Drop electronics photos here, or click to upload</b>
+<p class="mut">JPG, PNG or WEBP · up to 4 images · resized & compressed in your browser before sending</p>
+<input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden></div>
+<div class="thumbs" id="thumbs"></div>
+<p><button class="btn" id="analyzeBtn">🤖 Ask AI to look</button> <button class="btn2" id="demoBtn">Try a demo kit</button></p>
+<div id="scanOut"></div></section>
+
+<section id="inventory"><p class="kicker">Step 3 · Your kit</p><h2>🧰 My Component Kit</h2><div class="stats" id="stats"></div>
+<div class="row"><div><label>Search</label><input id="q" placeholder="Search components…"></div>
+<div><label>Category</label><select id="catF"><option value="">All categories</option></select></div></div>
+<div class="grid" id="invGrid" style="margin-top:16px"></div>
+<h3>Add component manually</h3><div class="row">
+<div><label>Name</label><input id="mName" placeholder="e.g. HC-SR04 ultrasonic sensor"></div>
+<div><label>Category</label><select id="mCat"></select></div>
+<div><label>Qty</label><input id="mQty" type="number" value="1" min="1"></div>
+<div><button class="btn2" id="addBtn">Add</button></div></div></section>
+
+<section id="discover"><p class="kicker">Step 4 · Discover</p><h2>💡 What can I build?</h2><p class="mut">Pick a mode, then let AI explore inventions from your kit.</p>
+<div class="row"><div><label>Mode</label><select id="mode"><option value="own">Use Only What I Own</option><option value="few">Allow a Few Missing Components</option><option value="dream">Dream Big — Suggest New Inventions</option></select></div>
+<div><label>Skill</label><select id="skill"><option>Beginner</option><option>Intermediate</option><option>Advanced</option></select></div>
+<div><label>Duration</label><select id="dur"><option value="any">Any</option><option>Under 2 hours</option><option>Weekend</option><option>Multi-week</option></select></div></div>
+<p><button class="btn" id="discoverBtn">✨ Discover inventions</button> <button class="btn2" id="matchBtn">Match starter ideas to my kit</button></p>
+<div class="grid" id="projGrid"></div></section>
+
+<section id="idea"><p class="kicker">Dream it</p><h2>✨ I want to invent…</h2>
+<textarea id="ideaTxt" rows="3" placeholder="e.g. I want to build an automatic plant monitoring robot"></textarea>
+<p><button class="btn" id="ideaBtn">✨ Design my invention</button></p><div class="grid" id="ideaGrid"></div></section>
+
+<section id="templates"><p class="kicker">Starter ideas</p><h2>🚀 Explore inventions</h2><p class="mut">16 tried-and-tested starter builds. Green ticks = parts you own. A build only counts as “ready” when every essential part is in your kit.</p>
+<div class="grid" id="tplGrid"></div></section>
+
+<section><p class="kicker">Safe & honest</p><h2>Made for classrooms and makers</h2><div class="grid">
+<div class="card"><div class="art" style="background:linear-gradient(135deg,#4cc9f0,#7b5cff)">🔒</div><h3>Your key stays secret</h3><p class="mut">AI runs on our server through OpenAI. The API key never reaches your browser, and your kit is saved only on this device.</p></div>
+<div class="card"><div class="art" style="background:linear-gradient(135deg,#ffb703,#ff6b6b)">🧐</div><h3>AI shows its confidence</h3><p class="mut">Not sure about a part? CircuitMind says so and asks you — nothing is added to your kit until you confirm it.</p></div>
+<div class="card"><div class="art" style="background:linear-gradient(135deg,#06d6a0,#4cc9f0)">⚠️</div><h3>Check before you power</h3><p class="mut">Wiring and code are labelled “please review”. Low-voltage only — never connect mains electricity to hobby circuits.</p></div>
+</div></section>
+</div>
+<nav class="mobilebar"><a href="#scan">📸<br>Scan</a><a href="#inventory">🧰<br>My Kit</a><a href="#discover">💡<br>Discover</a><a href="#idea">✨<br>Invent</a><a href="#templates">🚀<br>Ideas</a></nav>
+<footer>CircuitMind — prototype. Always verify wiring and code before powering hardware. Never connect mains voltage to hobby circuits.</footer>
+<dialog id="ws"></dialog><div id="toast"></div>
+<script>
+const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const CATS=["microcontroller","sensor","motor","display","led","passive","communication","power","robotics","accessory"];
+const CATL={microcontroller:"Microcontrollers",sensor:"Sensors",motor:"Motors & actuators",display:"Displays",led:"LEDs",passive:"Passive components",communication:"Communication modules",power:"Power components",robotics:"Robotics",accessory:"Accessories"};
+let inv=JSON.parse(localStorage.getItem("cm_inv")||"[]"), saved=JSON.parse(localStorage.getItem("cm_saved")||"[]"), imgs=[], pending=[];
+function toast(m){$("toast").textContent=m;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",4200)}
+function saveInv(){localStorage.setItem("cm_inv",JSON.stringify(inv));renderInv()}
+fetch("/api/health").then(r=>r.json()).then(h=>{$("modePill").textContent=h.ai_configured?("● Live AI · "+h.model):"○ Demo mode — no API key";
+ if(!h.ai_configured)$("demoWarn").innerHTML='<div class="warn"><b>Demo mode:</b> no OpenAI API key is configured on the server, so real AI analysis is unavailable. Templates, inventory and the workspace work fully. Add <code>OPENAI_API_KEY</code> as a Cloudflare Worker secret to enable live AI — see README.</div>'})
+ .catch(()=>{$("modePill").textContent="○ Static demo — no backend";$("demoWarn").innerHTML='<div class="warn"><b>Static demo:</b> this copy has no backend, so AI calls cannot run here (the API key must stay server-side). Deploy the included Cloudflare Worker for real AI. Templates & inventory work fully.</div>'});
+// ---- Templates (curated, rules-checked) ----
+const T=(title,cat,diff,time,req,what)=>({title,category:cat,difficulty:diff,time,required:req,what,pitch:what,why:"Practical, demonstrable and built from common maker parts.",learning:["Wiring & pin planning","Sensor reading","Serial debugging"],feasibility:"High with listed parts",safety:["USB/low-voltage power only","Double-check polarity before powering"],wiring:req.slice(1).map(r=>({from:r,to:req[0],note:"Signal to a free digital/analog pin; share GND; verify voltage (3.3V vs 5V)"})),code:`// ${title} — starter sketch (verify pins before uploading)\nvoid setup(){Serial.begin(9600);}\nvoid loop(){ /* read sensors, decide, act — see workspace notes */ delay(200); }`,source:"template"});
+const TEMPLATES=[
+T("Smart Plant Guardian","Agriculture","Beginner","2 hours",["Arduino Uno","Soil moisture sensor","Relay module","Water pump","LED"],"Waters plants automatically when soil is dry, with a status LED."),
+T("Ultrasonic Parking Assistant","Automation","Beginner","1 hour",["Arduino Uno","HC-SR04 ultrasonic sensor","Buzzer","LED"],"Beeps faster as your car approaches the wall."),
+T("Room Climate Monitor","Environmental monitoring","Beginner","1 hour",["ESP32","DHT22 temperature sensor","OLED display"],"Live temperature & humidity on an OLED, ready for IoT logging."),
+T("RFID Door Lock","Security","Intermediate","Weekend",["Arduino Uno","RC522 RFID module","Servo motor","Buzzer"],"Unlock a latch only for authorised RFID cards."),
+T("Line-Following Robot","Robotics","Intermediate","Weekend",["Arduino Uno","IR sensor array","L298N motor driver","DC motor","Chassis"],"A classic autonomous robot that follows a black line."),
+T("Obstacle-Avoiding Rover","Robotics","Intermediate","Weekend",["Arduino Uno","HC-SR04 ultrasonic sensor","Servo motor","L298N motor driver","DC motor"],"Scans left/right and steers around obstacles."),
+T("Smart Dustbin","Smart home","Beginner","2 hours",["Arduino Uno","HC-SR04 ultrasonic sensor","Servo motor"],"Lid opens hands-free when you approach."),
+T("Air Quality Monitor","Environmental monitoring","Intermediate","Weekend",["ESP32","MQ-135 gas sensor","OLED display","Buzzer"],"Tracks indoor air quality trends with alerts."),
+T("Gesture-Controlled Lights","Smart home","Intermediate","2 hours",["Arduino Uno","HC-SR04 ultrasonic sensor","LED strip","Relay module"],"Wave to dim or switch lights."),
+T("Automatic Street Light","Automation","Beginner","1 hour",["Arduino Uno","LDR light sensor","LED","Relay module"],"Lights on at dusk, off at dawn."),
+T("Bluetooth Robot Car","Robotics","Intermediate","Weekend",["Arduino Uno","HC-05 Bluetooth module","L298N motor driver","DC motor"],"Drive a robot from your phone."),
+T("Weather Station Logger","IoT","Intermediate","Weekend",["ESP32","BME280 sensor","OLED display","SD card module"],"Logs pressure, temperature and humidity to SD."),
+T("Intruder Alarm","Security","Beginner","2 hours",["Arduino Uno","PIR motion sensor","Buzzer","LED"],"Motion-triggered alarm with entry delay."),
+T("Smart Mirror Display","Creative inventions","Advanced","Multi-week",["ESP32","OLED display","DHT22 temperature sensor","RTC module"],"Time, weather-ready data and reminders on a mirror display."),
+T("Assistive Obstacle Cane","Assistive technology","Intermediate","Weekend",["Arduino Uno","HC-SR04 ultrasonic sensor","Vibration motor","Buzzer"],"Vibrates as obstacles get closer — a navigation aid prototype."),
+T("Solar Tracker","Educational experiments","Intermediate","Weekend",["Arduino Uno","LDR light sensor","Servo motor","Solar panel"],"Tilts a panel toward the brightest light.")];
+// ---- Upload ----
+const drop=$("drop"),file=$("file");
+drop.onclick=()=>file.click();
+["dragover","dragleave","drop"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.toggle("over",e==="dragover");if(e==="drop")addFiles(ev.dataTransfer.files)}));
+file.onchange=()=>addFiles(file.files);
+async function addFiles(list){for(const f of [...list]){if(imgs.length>=4)return toast("Max 4 images per analysis");
+ if(!["image/jpeg","image/png","image/webp"].includes(f.type)){toast("Rejected "+f.name+": only JPG/PNG/WEBP");continue}
+ if(f.size>12e6){toast("Rejected "+f.name+": over 12MB");continue}
+ imgs.push(await compress(f));}renderThumbs()}
+function compress(f){return new Promise(res=>{const img=new Image();img.onload=()=>{const s=Math.min(1,1400/Math.max(img.width,img.height));
+ const c=document.createElement("canvas");c.width=img.width*s;c.height=img.height*s;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+ res(c.toDataURL("image/jpeg",.82))};img.src=URL.createObjectURL(f)})}
+function renderThumbs(){$("thumbs").innerHTML=imgs.map((u,i)=>`<div class="thumb"><img src="${u}"><button onclick="imgs.splice(${i},1);renderThumbs()">✕</button></div>`).join("")}
+async function api(path,body){const r=await fetch(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||("Request failed "+r.status));return d}
+$("analyzeBtn").onclick=async()=>{if(!imgs.length)return toast("Upload at least one photo first");
+ $("scanOut").innerHTML='<p><span class="spin"></span> AI vision is examining your components…</p>';
+ try{const d=await api("/api/analyze",{images:imgs});pending=d.components||[];
+  $("scanOut").innerHTML=`<p class="mut">${esc(d.image_summary||"")} <span class="tag">model: ${esc(d.model||"")}</span></p>
+  ${(d.follow_up_questions||[]).map(q=>`<p class="mut">❓ ${esc(q)}</p>`).join("")}
+  <h3>Confirm detections — nothing is added until you confirm</h3><div class="grid">${pending.map((c,i)=>`
+   <div class="card"><span class="tag ${c.confidence>=.8?"ok":"miss"}">${Math.round(c.confidence*100)}% confidence</span>
+   <span class="tag">${esc(c.identification_status)}</span>
+   <label>Name</label><input id="p-n-${i}" value="${esc(c.name)} ${esc(c.model)}">
+   <label>Category</label><select id="p-c-${i}">${CATS.map(k=>`<option value="${k}" ${k===c.category?"selected":""}>${CATL[k]}</option>`).join("")}</select>
+   <label>Qty</label><input id="p-q-${i}" type="number" value="${c.quantity}" min="1">
+   <p class="mut">${esc(c.function)}<br><i>${esc(c.evidence)} ${esc(c.notes)}</i></p>
+   <button class="btn2" onclick="confirmOne(${i},this)">Confirm & add</button></div>`).join("")}</div>`;
+ }catch(e){$("scanOut").innerHTML=`<div class="warn">${esc(e.message)} <button class="btn2" onclick="document.getElementById('analyzeBtn').click()">Retry</button></div>`}};
+window.confirmOne=(i,btn)=>{inv.push({name:$("p-n-"+i).value.trim(),category:$("p-c-"+i).value,quantity:+$("p-q-"+i).value||1});saveInv();btn.textContent="✓ Added";btn.disabled=true;toast("Added to inventory")};
+$("demoBtn").onclick=()=>{inv=[["Arduino Uno R3","microcontroller",1],["ESP32 DevKit","microcontroller",1],["HC-SR04 ultrasonic sensor","sensor",2],["DHT22 temperature sensor","sensor",1],["PIR motion sensor","sensor",1],["Servo motor SG90","motor",2],["DC motor","motor",2],["L298N motor driver","robotics",1],["OLED display 0.96","display",1],["LED assortment","led",20],["Relay module","power",1],["Buzzer","accessory",2],["Soil moisture sensor","sensor",1],["Breadboard","accessory",1]].map(([name,category,quantity])=>({name,category,quantity,demo:true}));saveInv();toast("Demo inventory loaded (labelled demo data)")};
+// ---- Inventory ----
+$("mCat").innerHTML=CATS.map(k=>`<option value="${k}">${CATL[k]}</option>`).join("");
+$("catF").innerHTML='<option value="">All categories</option>'+CATS.map(k=>`<option value="${k}">${CATL[k]}</option>`).join("");
+$("addBtn").onclick=()=>{if(!$("mName").value.trim())return toast("Enter a component name");
+ inv.push({name:$("mName").value.trim(),category:$("mCat").value,quantity:+$("mQty").value||1});$("mName").value="";saveInv()};
+$("q").oninput=renderInv;$("catF").onchange=renderInv;
+function renderInv(){const q=($("q").value||"").toLowerCase(),cf=$("catF").value;
+ $("stats").innerHTML=`<div class="stat"><b>${inv.reduce((a,c)=>a+c.quantity,0)}</b>components</div><div class="stat"><b>${new Set(inv.map(c=>c.category)).size}</b>categories</div><div class="stat"><b>${TEMPLATES.filter(t=>match(t).missing.length===0).length}</b>templates buildable now</div>`;
+ $("invGrid").innerHTML=inv.map((c,i)=>({c,i})).filter(({c})=>(!cf||c.category===cf)&&c.name.toLowerCase().includes(q)).map(({c,i})=>`
+ <div class="card"><span class="tag">${CATL[c.category]||c.category}</span>${c.demo?'<span class="tag miss">demo</span>':""}
+ <h3>${esc(c.name)}</h3><div class="row"><div><label>Qty</label><input type="number" min="0" value="${c.quantity}" onchange="inv[${i}].quantity=+this.value;saveInv()"></div>
+ <div><button class="btn2" onclick="inv.splice(${i},1);saveInv()">Remove</button></div></div></div>`).join("")||'<p class="mut">Inventory is empty — scan a photo, load the demo, or add components manually.</p>'}
+function ownedNames(){return inv.map(c=>c.name.toLowerCase())}
+function match(p){const own=ownedNames();const has=r=>own.some(o=>o.includes(r.toLowerCase().split(" ")[0])||r.toLowerCase().includes(o.split(" ")[0]));
+ const req=p.required||[];return{owned:req.filter(has),missing:req.filter(r=>!has(r))}}
+// ---- Projects ----
+const ART=[["🌱","#06d6a0,#4cc9f0"],["🤖","#7b5cff,#ff7ac6"],["🏠","#ffb703,#ff6b6b"],["🔐","#4cc9f0,#7b5cff"],["🌦️","#38bdf8,#06d6a0"],["🚗","#ff6b6b,#ffb703"],["💡","#f59e0b,#ff7ac6"],["🛰️","#6366f1,#4cc9f0"]];
+function projCard(p,i,store){const m=p.owned||p.missing?{owned:p.owned||[],missing:p.missing||[]}:match(p);
+ const a=ART[Math.abs([...String(p.title||"")].reduce((x,c)=>x+c.charCodeAt(0),0))%ART.length];
+ const dc=String(p.difficulty||"Beginner").toLowerCase();
+ return`<div class="card"><div class="art" style="background:linear-gradient(135deg,${a[1]})">${a[0]}</div><span class="tag ${dc}">${esc(p.difficulty||"")}</span><span class="tag">⏱ ${esc(p.time||"")}</span><span class="tag">${p.source==="template"?"starter idea":"✨ AI idea"}</span>
+ <h3>${esc(p.title)}</h3><p class="mut">${esc(p.pitch||p.what||"")}</p>
+ <p>${m.owned.map(x=>`<span class="tag ok">✓ ${esc(x)}</span>`).join("")}${m.missing.map(x=>`<span class="tag miss">missing: ${esc(x)}</span>`).join("")}</p>
+ <p class="mut">${m.missing.length?"Almost there — a few parts missing.":"🎉 Ready to build with your kit!"}</p>
+ <button class="btn2" onclick="openWS('${store}',${i})">🛠 Build This</button></div>`}
+let aiProjects=[],ideaProjects=[];
+$("discoverBtn").onclick=async()=>{if(!inv.length)return toast("Add inventory first");
+ $("projGrid").innerHTML='<p><span class="spin"></span> AI is inventing projects from your components…</p>';
+ try{const d=await api("/api/projects",{inventory:inv,mode:$("mode").value,skill:$("skill").value,duration:$("dur").value});
+  aiProjects=d.projects;$("projGrid").innerHTML=aiProjects.map((p,i)=>projCard(p,i,"ai")).join("")}
+ catch(e){$("projGrid").innerHTML=`<div class="warn">${esc(e.message)}<br>Showing starter ideas instead — these are <b>not</b> AI results.</div>`+TEMPLATES.map((p,i)=>projCard(p,i,"tpl")).join("")}};
+$("matchBtn").onclick=()=>{$("projGrid").innerHTML=[...TEMPLATES].sort((a,b)=>match(a).missing.length-match(b).missing.length).map(p=>projCard(p,TEMPLATES.indexOf(p),"tpl")).join("")};
+$("ideaBtn").onclick=async()=>{if(!$("ideaTxt").value.trim())return toast("Describe your invention first");
+ $("ideaGrid").innerHTML='<p><span class="spin"></span> Designing…</p>';
+ try{const d=await api("/api/idea",{idea:$("ideaTxt").value,inventory:inv,skill:$("skill").value});
+  ideaProjects=d.projects;$("ideaGrid").innerHTML=ideaProjects.map((p,i)=>projCard(p,i,"idea")).join("")}
+ catch(e){$("ideaGrid").innerHTML=`<div class="warn">${esc(e.message)}</div>`}};
+$("tplGrid").innerHTML=TEMPLATES.map((p,i)=>projCard(p,i,"tpl")).join("");
+// ---- Workspace + blueprint ----
+window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProjects[i]:ideaProjects[i];if(!p)return;
+ const m=p.owned||p.missing?{owned:p.owned||[],missing:p.missing||[]}:match(p);
+ const wiring=p.wiring&&p.wiring.length?p.wiring:(p.required||[]).slice(1).map(r=>({from:r,to:(p.required||["Board"])[0],note:"Proposed — verify pin & voltage"}));
+ const nodes=[...new Set(wiring.flatMap(w=>[w.from,w.to]))].slice(0,8);
+ const pos={};nodes.forEach((n,k)=>pos[n]=[110+(k%4)*200,80+Math.floor(k/4)*170]);
+ const svg=`<svg id="bp" viewBox="0 0 900 420" style="width:100%;background:linear-gradient(150deg,#2b2a6b,#4a3aff);border:4px solid #fff;border-radius:22px;cursor:grab">
+ <g id="bpg">${wiring.map(w=>pos[w.from]&&pos[w.to]?`<line x1="${pos[w.from][0]}" y1="${pos[w.from][1]}" x2="${pos[w.to][0]}" y2="${pos[w.to][1]}" stroke="#ffd166" stroke-width="2" opacity=".7"/>`:"").join("")}
+ ${nodes.map(n=>`<g class="node" data-n="${esc(n)}"><rect x="${pos[n][0]-78}" y="${pos[n][1]-26}" width="156" height="52" rx="12" fill="#ffffff22" stroke="#ffffff"/><text x="${pos[n][0]}" y="${pos[n][1]+4}" text-anchor="middle">${esc(n.slice(0,24))}</text></g>`).join("")}</g></svg>`;
+ $("ws").innerHTML=`<button class="btn2" style="float:right" onclick="document.getElementById('ws').close()">✕ Close</button>
+ <h2>${esc(p.title)}</h2><p class="mut">${esc(p.pitch||"")}</p>
+ <h3>Overview</h3><p class="mut">${esc(p.what||"")} ${esc(p.why||"")}</p>
+ <p><span class="tag">${esc(p.difficulty||"")}</span><span class="tag">${esc(p.time||"")}</span><span class="tag">Feasibility: ${esc(p.feasibility||"—")}</span></p>
+ <h3>Components</h3><p>${m.owned.map(x=>`<span class="tag ok">✓ owned: ${esc(x)}</span>`).join("")}${m.missing.map(x=>`<span class="tag miss">missing: ${esc(x)}</span>`).join("")}</p>
+ <p class="mut">${esc(p.compatibility||"")} ${esc(p.alternatives||"")}</p>
+ <h3>Circuit Blueprint</h3><p class="mut">Proposed connections requiring review — not an electrical simulation. Drag to pan, buttons to zoom. Click a component to highlight.</p>
+ <p><button class="btn2" onclick="zoom(1.2)">Zoom +</button> <button class="btn2" onclick="zoom(.8)">Zoom −</button> <button class="btn2" onclick="zoom(0)">Reset</button></p>${svg}
+ <h3>Wiring Instructions</h3><ul>${wiring.map(w=>`<li class="mut"><b style="color:var(--txt)">${esc(w.from)} → ${esc(w.to)}</b> — ${esc(w.note||"")}</li>`).join("")}</ul>
+ <h3>Arduino Code</h3><p class="mut">AI/template code is <b>unverified until tested on physical hardware</b>. Libraries: install any named in comments via Library Manager.</p>
+ <textarea id="code" rows="12" style="font-family:monospace">${esc(p.code||"// No code generated for this project yet.")}</textarea>
+ <p><button class="btn2" onclick="navigator.clipboard.writeText(document.getElementById('code').value);toast('Code copied')">Copy code</button>
+ <button class="btn2" onclick="dl('${esc(p.title).replace(/[^a-z0-9]/gi,"_")}.ino',document.getElementById('code').value)">Download .ino</button>
+ <button class="btn2" onclick="openWS('${store}',${i})">Reset code</button></p>
+ <h3>Assembly & Testing</h3><ol>${(p.next_steps&&p.next_steps.length?p.next_steps:["Wire with power disconnected","Upload code via USB","Open Serial Monitor at 9600 baud","Test each sensor one at a time","Only then connect motors/relays"]).map(s=>`<li class="mut">${esc(s)}</li>`).join("")}</ol>
+ <h3>Safety</h3><ul>${(p.safety&&p.safety.length?p.safety:["Low-voltage DC only — never mains","Check polarity and 3.3V/5V levels","Motors need a driver + separate supply for larger loads"]).map(s=>`<li class="mut">${esc(s)}</li>`).join("")}</ul>
+ <h3>Learning Outcomes</h3><p>${(p.learning||[]).map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</p>
+ <p><button class="btn" onclick="saveProj('${store}',${i})">Save project</button>
+ <button class="btn2" onclick="dl('circuitmind-project.json',JSON.stringify(${JSON.stringify("x")}?window._cur:null,null,2))">Download project JSON</button></p>`;
+ window._cur=p;$("ws").showModal();
+ let scale=1,tx=0,ty=0,drag=null;const g=$("bpg"),bp=$("bp");
+ window.zoom=f=>{if(f===0){scale=1;tx=ty=0}else scale*=f;g.setAttribute("transform",`translate(${tx},${ty}) scale(${scale})`)};
+ bp.onpointerdown=e=>drag=[e.clientX,e.clientY];bp.onpointermove=e=>{if(!drag)return;tx+=e.clientX-drag[0];ty+=e.clientY-drag[1];drag=[e.clientX,e.clientY];zoom(1)};bp.onpointerup=()=>drag=null;
+ bp.querySelectorAll(".node").forEach(n=>n.onclick=()=>toast(n.dataset.n))};
+window.dl=(name,text)=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/plain"}));a.download=name;a.click()};
+window.saveProj=(s,i)=>{const p=s==="tpl"?TEMPLATES[i]:s==="ai"?aiProjects[i]:ideaProjects[i];saved.push(p);localStorage.setItem("cm_saved",JSON.stringify(saved));toast("Project saved — survives refresh")};
+renderInv();
+</script>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+const stage=document.getElementById('stage');
+try{
+ const THREE=await import('three');
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+ renderer.setPixelRatio(Math.min(devicePixelRatio||1,innerWidth<720?1.5:2));
+ stage.prepend(renderer.domElement);
+ const scene=new THREE.Scene();
+ const cam=new THREE.PerspectiveCamera(42,1,.1,100); cam.position.set(0,2.4,11); cam.lookAt(0,0,0);
+ scene.add(new THREE.AmbientLight(0xffffff,.85));
+ const sun=new THREE.DirectionalLight(0xffffff,2.2); sun.position.set(4,7,6); scene.add(sun);
+ const glow=new THREE.PointLight(0xff7ac6,18,20); glow.position.set(-5,2,4); scene.add(glow);
+ const M=(c,r=.45)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:.08});
+ const root=new THREE.Group(); scene.add(root);
+ const floaters=[];
+ function add(obj,x,y,z,spin=.4){obj.position.set(x,y,z);root.add(obj);
+   floaters.push({o:obj,y,ph:Math.random()*6.28,spin});return obj}
+ function box(w,h,d,c,r=.08){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c));return m}
+ function cyl(rt,rb,h,c){return new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,28),M(c,.35))}
+ function sph(r,c,em=0){const m=new THREE.Mesh(new THREE.SphereGeometry(r,28,22),
+   new THREE.MeshStandardMaterial({color:c,roughness:.25,emissive:c,emissiveIntensity:em}));return m}
+ // Arduino-style board
+ const board=new THREE.Group();
+ const pcb=box(4.6,.22,3.1,0x00a8a8); board.add(pcb);
+ const chip=box(1.7,.28,.62,0x23204a); chip.position.set(-.4,.24,.55); board.add(chip);
+ const usb=box(.95,.5,.95,0xd9dee8); usb.position.set(-2.05,.3,-.85); board.add(usb);
+ const jack=cyl(.34,.34,.7,0x23204a); jack.rotation.z=Math.PI/2; jack.position.set(-2.05,.3,.95); board.add(jack);
+ for(let i=0;i<10;i++){const pin=box(.13,.34,.13,0xffd166);
+   pin.position.set(-1.9+i*.42,.26,-1.38);board.add(pin);
+   const pin2=pin.clone();pin2.position.z=1.38;board.add(pin2)}
+ [[1.75,-1,0xff6b6b],[1.35,-1,0xffb703],[.95,-1,0x06d6a0]].forEach(([x,z,c])=>{
+   const led=sph(.15,c,.75);led.position.set(x,.3,z);board.add(led)});
+ const cap=cyl(.24,.24,.62,0x4cc9f0);cap.position.set(1.7,.4,.75);board.add(cap);
+ const cap2=cyl(.19,.19,.5,0xff7ac6);cap2.position.set(1.15,.34,.95);board.add(cap2);
+ board.rotation.set(-.5,-.45,.08);
+ add(board,-.7,-.25,0,.16);
+ // Ultrasonic sensor "eyes"
+ const sensor=new THREE.Group();
+ sensor.add(box(1.55,.95,.16,0x4361ee));
+ [-.4,.4].forEach(x=>{const eye=cyl(.31,.31,.34,0xe8ecf5);
+   eye.rotation.x=Math.PI/2;eye.position.set(x,.08,.22);sensor.add(eye);
+   const pupil=sph(.13,0x23204a);pupil.position.set(x,.08,.42);sensor.add(pupil)});
+ sensor.rotation.set(-.15,.5,.1); add(sensor,3.05,1.55,.7,.55);
+ // Motor + wheel
+ const motor=new THREE.Group();
+ const body=cyl(.48,.48,1.15,0xffb703);body.rotation.z=Math.PI/2;motor.add(body);
+ const wheel=new THREE.Mesh(new THREE.TorusGeometry(.58,.2,18,36),M(0xff6b6b,.6));
+ wheel.position.x=.85;wheel.rotation.y=Math.PI/2;motor.add(wheel);
+ const hub=sph(.2,0xffffff);hub.position.x=.85;motor.add(hub);
+ motor.rotation.set(.2,-.5,.3); add(motor,2.9,-1.75,.4,.8);
+ // Glowing LEDs + resistor + battery
+ add(sph(.34,0xff6b6b,.9),-3.6,1.85,.6,.3);
+ add(sph(.27,0x06d6a0,.9),-3.15,.75,1.1,.3);
+ add(sph(.22,0xffd166,1),3.75,.15,1.2,.3);
+ const res=new THREE.Group();
+ const rb=cyl(.22,.22,.95,0xf4d8a0);rb.rotation.z=Math.PI/2;res.add(rb);
+ [-.22,0,.22].forEach((x,i)=>{const band=cyl(.235,.235,.1,[0xff6b6b,0x7b5cff,0xffb703][i]);
+   band.rotation.z=Math.PI/2;band.position.x=x;res.add(band)});
+ [-.8,.8].forEach(x=>{const leg=cyl(.035,.035,.75,0xd9dee8);
+   leg.rotation.z=Math.PI/2;leg.position.x=x;res.add(leg)});
+ res.rotation.set(.4,.3,.7); add(res,-3.35,-1.8,.8,.6);
+ const bat=new THREE.Group();
+ bat.add(cyl(.42,.42,1.25,0xff7ac6));
+ const top=cyl(.16,.16,.16,0xd9dee8);top.position.y=.7;bat.add(top);
+ const stripe=cyl(.43,.43,.34,0xffffff);stripe.position.y=.28;bat.add(stripe);
+ bat.rotation.set(.3,.2,-.5); add(bat,.55,2.25,-.5,.5);
+ // Sparkle stars
+ const starGeo=new THREE.BufferGeometry();const pts=[];
+ for(let i=0;i<140;i++)pts.push((Math.random()-.5)*13,(Math.random()-.5)*7,-2-Math.random()*3);
+ starGeo.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+ const stars=new THREE.Points(starGeo,new THREE.PointsMaterial({color:0xffffff,size:.07,transparent:true,opacity:.85}));
+ scene.add(stars);
+ let tx=0,ty=0,mx=0,my=0;
+ const aim=e=>{const r=stage.getBoundingClientRect();
+   const cx=e.touches?e.touches[0].clientX:e.clientX, cy=e.touches?e.touches[0].clientY:e.clientY;
+   tx=((cx-r.left)/r.width-.5)*2; ty=((cy-r.top)/r.height-.5)*2};
+ stage.addEventListener('pointermove',aim); stage.addEventListener('touchmove',aim,{passive:true});
+ function resize(){const w=stage.clientWidth,h=stage.clientHeight;
+   renderer.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()}
+ new ResizeObserver(resize).observe(stage); resize();
+ let visible=true; new IntersectionObserver(e=>visible=e[0].isIntersecting).observe(stage);
+ const clock=new THREE.Clock();
+ (function tick(){requestAnimationFrame(tick); if(!visible)return;
+   const t=clock.getElapsedTime();
+   mx+=(tx-mx)*.045; my+=(ty-my)*.045;
+   root.rotation.y=mx*.38; root.rotation.x=my*.16;
+   cam.position.x=mx*.7; cam.position.y=2.4-my*.5; cam.lookAt(0,0,0);
+   if(!reduced)floaters.forEach(f=>{f.o.position.y=f.y+Math.sin(t*1.25+f.ph)*.17;
+     f.o.rotation.y+=.0035*f.spin; f.o.rotation.z+=.0012*f.spin});
+   stars.rotation.z=t*.012;
+   renderer.render(scene,cam)})();
+}catch(e){ /* 3D is decoration: gradient stage + tag remain a clean fallback */ }
+</script>
+</body></html>
