@@ -1,0 +1,11 @@
+{
+ "name": "circuitmind-ai-electronics-lab",
+ "version": "2.0.0",
+ "private": true,
+ "scripts": {
+  "dev": "npx wrangler dev",
+  "deploy": "npx wrangler deploy",
+  "test": "node --check src/worker.js"
+ },
+ "type": "module"
+}
