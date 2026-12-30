@@ -16,7 +16,7 @@ wiring, a circuit blueprint, Arduino code, testing and safety.
   "eyes" sensor, motor + wheel, glowing LEDs, resistor and battery that bob,
   spin and follow your mouse/finger. Performance-capped (DPR limit, pauses
   off-screen, respects `prefers-reduced-motion`, graceful gradient fallback).
-- **OpenRouter-powered AI** — real multimodal image understanding + project
+- **Gemini-powered AI (OpenRouter free fallback)** — real multimodal image understanding + project
   generation on free models (`openrouter/free`, vision model auto-discovered
   from the catalogue), structured JSON validated server-side only.
 - **Exciting project cards** — colourful art banners, difficulty colour coding
@@ -39,21 +39,25 @@ wiring, a circuit blueprint, Arduino code, testing and safety.
 
 ## Architecture
 Single Cloudflare Worker (free plan): static assets from `public/` + API routes
-in `src/worker.js`. All OpenRouter calls are server-side; the key never reaches the
+in `src/worker.js`. All AI calls (Gemini primary, OpenRouter fallback) are server-side; the key never reaches the
 browser or this repo. GitHub Pages alone cannot do this securely — it can only
 host the static demo.
 
 ```
-Browser ──► Cloudflare Worker ──► OpenRouter Responses API (secret key)
+Browser ──► Cloudflare Worker ──► Gemini API (primary) ──► OpenRouter free (fallback)
               ├─ /api/health    mode + model (no secret exposed)
               ├─ /api/analyze   vision: input_text + input_image data URLs
               ├─ /api/projects  project generation, structured JSON
               └─ /api/idea      idea-to-invention
 ```
 
-## OpenRouter integration
+## AI integration (Gemini primary, OpenRouter fallback)
 - Endpoint: `POST https://openrouter.ai/api/v1/responses`
-- Model: env `OPENROUTER_MODEL`, default `openrouter/free`. For image scans the
+- Primary: Google Gemini, secret `GEMINI_API_KEY`, model env `GEMINI_MODEL`
+  default `gemini-2.5-flash-lite` (free tier, vision-capable; falls back through
+  `gemini-2.5-flash`, `gemini-2.0-flash` on 429/5xx). Get a free key at
+  Google AI Studio (aistudio.google.com/apikey).
+- Fallback: OpenRouter, model env `OPENROUTER_MODEL`, default `openrouter/free`. For image scans the
   worker discovers a **free vision-capable** model from the OpenRouter model
   catalogue (image input + zero pricing / `:free` variant). It never silently
   switches to a paid model and has no paid fallback.
@@ -68,21 +72,24 @@ Browser ──► Cloudflare Worker ──► OpenRouter Responses API (secret k
 
 ## Run locally
 ```bash
-cp .env.example .dev.vars   # put OPENROUTER_API_KEY in .dev.vars (gitignored)
+cp .env.example .dev.vars   # put GEMINI_API_KEY in .dev.vars (gitignored)
 npx wrangler dev
 ```
 
 ## Deploy (free)
 1. Create a free Cloudflare account; install wrangler: `npm i -g wrangler`, `wrangler login`
-2. `wrangler secret put OPENROUTER_API_KEY` ← paste your OpenRouter key (server-side secret).
+2. `wrangler secret put GEMINI_API_KEY` ← paste your Gemini key (server-side secret).
+   Optionally also `wrangler secret put OPENROUTER_API_KEY` for fallback.
    Or dashboard: Workers & Pages → circuitmind → Settings → Variables and
-   Secrets → add secret `OPENROUTER_API_KEY`.
+   Secrets → add secret `GEMINI_API_KEY`.
 3. `npx wrangler deploy` → public `https://circuitmind.<your-subdomain>.workers.dev`
 
 ## Environment variables
 | Name | Where | Default |
 |---|---|---|
-| `OPENROUTER_API_KEY` | Worker **secret** only | — (demo mode without it) |
+| `GEMINI_API_KEY` | Worker **secret** only | — (primary; demo mode without any key) |
+| `GEMINI_MODEL` | Worker var | `gemini-2.5-flash-lite` |
+| `OPENROUTER_API_KEY` | Worker **secret** only | — (fallback) |
 | `OPENROUTER_MODEL` | Worker var | `openrouter/free` |
 
 ## Known limitations

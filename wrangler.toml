@@ -5,8 +5,10 @@ compatibility_date = "2026-12-01"
 directory = "./public"
 binding = "ASSETS"
 [vars]
+GEMINI_MODEL = "gemini-2.5-flash-lite"
 OPENROUTER_MODEL = "openrouter/free"
-# Secret (do NOT put here): wrangler secret put OPENROUTER_API_KEY
+# Secrets (do NOT put here): wrangler secret put GEMINI_API_KEY (primary)
+#                              wrangler secret put OPENROUTER_API_KEY (fallback)
 # Optional comma-separated free-model preference lists (free models only;
 # catalogue discovery adds more). Vision list must support image input.
 # OPENROUTER_VISION_MODELS = "nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free"
