@@ -54,9 +54,9 @@ Browser ──► Cloudflare Worker ──► Google Gemini API (generateContent
 ## AI integration (Google Gemini API only)
 - Endpoint: `POST https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent`
   with the `x-goog-api-key` header (secret `GEMINI_API_KEY`, server-side only).
-- Model env `GEMINI_MODEL`, default `gemini-2.5-flash-lite` (free tier, text +
+- Model env `GEMINI_MODEL`, default `gemini-3.5-flash-lite` (free tier, text +
   image input). On rate-limit/server errors the worker makes ONE retry on
-  `gemini-2.5-flash`; it never switches to a paid model or another provider.
+  `gemini-4-hydrogen`; it never switches to a paid model or another provider.
 - Images are sent as Gemini `inlineData` parts (`mimeType` + base64 `data`)
   after MIME/size validation. `thinkingConfig.thinkingBudget` is 0 so 2.5
   Flash models answer structured-JSON requests quickly instead of spending
@@ -92,7 +92,7 @@ npx wrangler dev
 | Name | Where | Default |
 |---|---|---|
 | `GEMINI_API_KEY` | Worker **secret** only | — (demo mode without it) |
-| `GEMINI_MODEL` | Worker var | `gemini-2.5-flash-lite` |
+| `GEMINI_MODEL` | Worker var | `gemini-3.5-flash-lite` |
 
 ## Known limitations
 - AI quality depends on photo clarity and free-model availability (it can
