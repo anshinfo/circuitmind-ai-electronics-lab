@@ -1,8 +1,7 @@
-// CircuitMind — Cloudflare Worker: static assets + secure OpenRouter proxy.
-// Secret: OPENROUTER_API_KEY (wrangler secret put / dashboard). Never sent to browser, never in code.
-// Model: OPENROUTER_MODEL env, default "openrouter/free". Vision: if the free router
-// is selected, a free vision-capable model is discovered from the OpenRouter
-// catalogue. Never silently switches to a paid model; no paid fallback, ever.
+// CircuitMind — Cloudflare Worker: static assets + secure AI proxy.
+// Primary: Google Gemini (secret GEMINI_API_KEY, free tier, vision-capable
+// Flash models). Fallback: OpenRouter free models (secret OPENROUTER_API_KEY).
+// Keys are server-side only, never sent to browser, never in code.
 const OR = "https://openrouter.ai/api/v1";
 const DEFAULT_MODEL = "openrouter/free";
 const hits = new Map();
@@ -11,7 +10,7 @@ function json(o,s=200){return new Response(JSON.stringify(o),{status:s,headers:{
 class AIError extends Error{constructor(msg,code,status,retryAfter){super(msg);this.code=code;this.status=status;this.retryAfter=retryAfter}}
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const BUSY="AI services are temporarily unavailable. Your uploaded components are saved. Please try again shortly.";
-function logDiag(o){try{console.log(JSON.stringify({event:"openrouter_attempt",...o}))}catch{}}
+function logDiag(o){try{console.log(JSON.stringify({event:"ai_attempt",...o}))}catch{}}
 async function orOnce(env,model,body,timeout){
   const c=new AbortController();const t=setTimeout(()=>c.abort(),timeout);const t0=Date.now();
   try{
@@ -65,6 +64,91 @@ async function orFallback(env,models,body,timeout,validate){
   }
   const ra=last&&last.retryAfter!=null?Math.ceil(last.retryAfter):30;
   throw new AIError(BUSY,"ai_busy",503,ra);
+}
+
+// ---- Google Gemini (primary, free tier) ----
+const GEMINI="https://generativelanguage.googleapis.com/v1beta/models/";
+const GEMINI_DEFAULT="gemini-2.5-flash-lite";
+async function geminiOnce(env,model,prompt,images,maxTokens,timeout){
+  const c=new AbortController();const t=setTimeout(()=>c.abort(),timeout);const t0=Date.now();
+  const parts=[{text:prompt}];
+  for(const u of images||[]){const m=u.match(/^data:(image\/(?:jpeg|png|webp));base64,(.+)$/);
+    if(m)parts.push({inline_data:{mime_type:m[1],data:m[2]}})}
+  try{
+    const r=await fetch(GEMINI+encodeURIComponent(model)+":generateContent",{method:"POST",signal:c.signal,
+      headers:{"x-goog-api-key":env.GEMINI_API_KEY,"content-type":"application/json"},
+      body:JSON.stringify({contents:[{parts}],
+        generationConfig:{maxOutputTokens:maxTokens,responseMimeType:"application/json"}})});
+    const txt=await r.text();let data;try{data=JSON.parse(txt)}catch{data={}}
+    if(!r.ok){
+      const msg=data?.error?.message||"";
+      const ra=parseFloat(r.headers.get("retry-after")||"");
+      let code="provider_error";
+      if(r.status===429)code="rate_limited";
+      else if(r.status===401||r.status===403||/api key/i.test(msg))code="auth";
+      else if(r.status>=500||r.status===408)code="provider_unavailable";
+      else if(r.status===404||/not found|not supported/i.test(msg))code="model_unsupported";
+      else if(r.status===400||r.status===422)code="invalid_request";
+      logDiag({provider:"gemini",model,status:r.status,category:code,duration_ms:Date.now()-t0});
+      throw new AIError(msg||("Gemini "+r.status),code,r.status,isFinite(ra)?ra:null);
+    }
+    logDiag({provider:"gemini",model,status:r.status,category:"ok",duration_ms:Date.now()-t0});
+    const cand=data.candidates?.[0];
+    if(cand?.finishReason==="SAFETY"||data.promptFeedback?.blockReason)
+      throw new AIError("The AI declined this request. Try a clearer photo.","refusal",422);
+    const text=(cand?.content?.parts||[]).map(x=>x.text||"").join("");
+    if(!text)throw new AIError("no usable output","bad_output",502);
+    return text;
+  }catch(e){
+    if(e instanceof AIError)throw e;
+    const code=e.name==="AbortError"?"timeout":"network";
+    logDiag({provider:"gemini",model,status:0,category:code,duration_ms:Date.now()-t0});
+    throw new AIError(code==="timeout"?"request timed out":"network error",code,0,null);
+  }finally{clearTimeout(t)}
+}
+function geminiModels(env){
+  const configured=String(env.GEMINI_MODELS||"").split(",").map(x=>x.trim()).filter(Boolean);
+  return [...new Set([env.GEMINI_MODEL||GEMINI_DEFAULT,...configured,
+    "gemini-2.5-flash-lite","gemini-2.5-flash","gemini-2.0-flash"])];
+}
+// Unified: Gemini first (if key), then OpenRouter free fallback (if key).
+async function callAI(env,{prompt,images=[],maxTokens=2000,timeout=60000,vision=false,validate}){
+  const tried=[];let last;
+  const attempt=async(provider,model,fn)=>{
+    tried.push(provider+":"+model);
+    const text=await fn();
+    return validate(parseJSON(text)); // throws bad_output
+  };
+  if(env.GEMINI_API_KEY){
+    for(const model of geminiModels(env)){
+      try{const out=await attempt("gemini",model,
+        ()=>geminiOnce(env,model,prompt,images,maxTokens,timeout));
+        return {provider:"gemini",model,out,attempts:tried.length,models_tried:tried};
+      }catch(e){last=e;
+        logDiag({provider:"gemini",model,status:e.status||0,category:e.code||"error"});
+        if(e.code==="refusal")throw e;
+        if(!RETRYABLE.has(e.code)&&e.code!=="auth")throw e;
+        await sleep(500+Math.random()*400);
+      }
+    }
+  }
+  if(env.OPENROUTER_API_KEY){
+    const models=await candidates(env,vision);
+    const content=vision?[{type:"input_text",text:prompt},
+      ...images.map(u=>({type:"input_image",image_url:u}))]:null;
+    const body=vision?{input:[{role:"user",content}],max_output_tokens:maxTokens}
+      :{input:prompt,max_output_tokens:maxTokens};
+    try{
+      const res=await orFallback(env,models,body,timeout,
+        d=>validate(parseJSON(extractText(d))));
+      return {provider:"openrouter",model:res.model,out:res.out,
+        attempts:tried.length+res.attempts,
+        models_tried:[...tried,...res.models_tried.map(m=>"openrouter:"+m)]};
+    }catch(e){last=e;if(e.code==="refusal")throw e}
+  }
+  if(last&&last.code==="auth"&&!env.OPENROUTER_API_KEY)
+    throw new AIError("AI is not configured correctly on the server. Please contact the site owner.","auth",401);
+  throw new AIError(BUSY,"ai_busy",503,last&&last.retryAfter?Math.ceil(last.retryAfter):30);
 }
 function extractText(d){
   if(typeof d.output_text==="string"&&d.output_text)return d.output_text;
@@ -134,13 +218,9 @@ async function analyze(env,body){
     if(typeof im!=="string"||!/^data:image\/(jpeg|png|webp);base64,/.test(im))throw new Error("Only JPG/PNG/WEBP data URLs");
     if(im.length>4_500_000)throw new Error("Image too large after compression (max ~3MB each)");
   }
-  const models=await candidates(env,true);
   const shape=' Return ONLY JSON: {"components":[{"name":"","model":"","category":"microcontroller|sensor|motor|display|led|passive|communication|power|robotics|accessory","quantity":1,"confidence":0.0,"identification_status":"likely_identified|uncertain|unknown","function":"","evidence":"","notes":""}],"uncertain_items":[],"image_summary":"","follow_up_questions":[]}';
-  const content=[{type:"input_text",text:VISION_PROMPT+shape},
-    ...imgs.map(u=>({type:"input_image",image_url:u}))];
-  const res=await orFallback(env,models,{input:[{role:"user",content}],max_output_tokens:2000},60000,
-    d=>{const o=parseJSON(extractText(d));
-      if(!Array.isArray(o.components))throw new AIError("components missing","bad_output",502);return o});
+  const res=await callAI(env,{prompt:VISION_PROMPT+shape,images:imgs,maxTokens:2000,timeout:60000,vision:true,
+    validate:o=>{if(!Array.isArray(o.components))throw new AIError("components missing","bad_output",502);return o}});
   const model=res.model;let out=res.out;
   if(!Array.isArray(out.components))throw new Error("AI output failed validation. Please retry.");
   out.components=out.components.slice(0,60).map(c=>({
@@ -153,7 +233,7 @@ async function analyze(env,body){
   out.uncertain_items=strArr(out.uncertain_items);
   out.image_summary=str(out.image_summary,500);
   out.follow_up_questions=strArr(out.follow_up_questions,6);
-  return {model,attempts:res.attempts,models_tried:res.models_tried,...out};
+  return {provider:res.provider,model,attempts:res.attempts,models_tried:res.models_tried,...out};
 }
 function cleanProject(p){
   return {title:str(p.title||"Untitled invention",140),pitch:str(p.pitch,400),
@@ -174,11 +254,9 @@ async function generate(env,body,kind){
     ?`${common} User idea: "${str(body.idea,500)}". Design ONE practical build that uses owned parts where possible: concept, working principle, architecture, components owned/missing, wiring, Arduino code, assembly/testing steps, safety and improvements.`
     :`${common} Mode: ${str(body.mode||"own",20)} (own=only owned parts, few=allow a few missing, dream=big new inventions). Duration: ${str(body.duration||"any",40)}. Generate at least 5 diverse, creative, realistic projects across smart home, robotics, IoT, automation, environment, agriculture, security, wearable, assistive tech, education and creative inventions. Prioritise owned components; avoid basic LED-blink projects. Vary difficulty colours: Beginner, Intermediate, Advanced.`;
   const shape=' Return ONLY JSON: {"projects":[{"title":"","pitch":"","what":"","why":"","difficulty":"Beginner|Intermediate|Advanced","time":"","required":[],"owned":[],"missing":[],"compatibility":"","alternatives":"","learning":[],"feasibility":"","next_steps":[],"wiring":[{"from":"","to":"","note":""}],"code":"Arduino sketch string","safety":[]}]}';
-  const models=await candidates(env,false);
-  const res=await orFallback(env,models,{input:prompt+shape,max_output_tokens:6000},75000,
-    d=>{const o=parseJSON(extractText(d));
-      if(!Array.isArray(o.projects)||!o.projects.length)throw new AIError("no projects","bad_output",502);return o});
-  return {model:res.model,attempts:res.attempts,models_tried:res.models_tried,
+  const res=await callAI(env,{prompt:prompt+shape,maxTokens:6000,timeout:75000,vision:false,
+    validate:o=>{if(!Array.isArray(o.projects)||!o.projects.length)throw new AIError("no projects","bad_output",502);return o}});
+  return {provider:res.provider,model:res.model,attempts:res.attempts,models_tried:res.models_tried,
     projects:res.out.projects.slice(0,8).map(cleanProject)};
 }
 export default{async fetch(req,env){
@@ -187,13 +265,16 @@ export default{async fetch(req,env){
     if(req.method!=="POST"&&url.pathname!=="/api/health")return json({error:"POST only"},405);
     const origin=req.headers.get("origin");
     if(origin){try{if(new URL(origin).host!==url.host)return json({error:"Cross-origin API calls are not allowed"},403)}catch{return json({error:"Bad origin"},403)}}
-    if(url.pathname==="/api/health")return json({ok:true,provider:"openrouter",
-      ai_configured:!!env.OPENROUTER_API_KEY,model:env.OPENROUTER_MODEL||DEFAULT_MODEL,
-      mode:env.OPENROUTER_API_KEY?"live":"demo"});
+    if(url.pathname==="/api/health")return json({ok:true,
+      provider:env.GEMINI_API_KEY?"gemini":"openrouter",
+      providers:{gemini:!!env.GEMINI_API_KEY,openrouter:!!env.OPENROUTER_API_KEY},
+      ai_configured:!!(env.GEMINI_API_KEY||env.OPENROUTER_API_KEY),
+      model:env.GEMINI_API_KEY?(env.GEMINI_MODEL||GEMINI_DEFAULT):(env.OPENROUTER_MODEL||DEFAULT_MODEL),
+      mode:(env.GEMINI_API_KEY||env.OPENROUTER_API_KEY)?"live":"demo"});
     if(!rate(req.headers.get("cf-connecting-ip")||"local"))
       return json({error:"Too many requests — wait a minute and retry.",retry:true},429);
-    if(!env.OPENROUTER_API_KEY)
-      return json({error:"Demo mode: OPENROUTER_API_KEY is not configured on the server. Add it as a Cloudflare Worker secret to enable real AI.",demo:true},503);
+    if(!env.GEMINI_API_KEY&&!env.OPENROUTER_API_KEY)
+      return json({error:"Demo mode: no AI key is configured on the server. Add GEMINI_API_KEY (primary) or OPENROUTER_API_KEY (fallback) as a Cloudflare Worker secret to enable real AI.",demo:true},503);
     let body;try{body=await req.json()}catch{return json({error:"Invalid JSON body"},400)}
     try{
       if(url.pathname==="/api/analyze")return json(await analyze(env,body));
