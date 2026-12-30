@@ -3,10 +3,10 @@
 // server-side only — never sent to the browser, never in code/GitHub.
 // Model is configurable via GEMINI_MODEL (must support text + image input).
 const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models/";
-const DEFAULT_MODEL = "gemini-2.5-flash-lite"; // free tier, text + image input
+const DEFAULT_MODEL = "gemini-3.5-flash-lite"; // free tier, text + image input
 // One same-provider fallback if the configured model is rate-limited/down.
 // Both are free-tier, vision-capable Gemini models. Never a paid model.
-const FALLBACK_MODEL = "gemini-2.5-flash";
+const FALLBACK_MODEL = "gemini-4-hydrogen";
 
 const hits = new Map();
 function rate(ip, limit) {
@@ -65,7 +65,7 @@ async function geminiOnce(env, model, prompt, images, maxTokens, timeoutMs) {
           maxOutputTokens: maxTokens,
           responseMimeType: "application/json",
           temperature: 0.4,
-          // 2.5 Flash models "think" by default; thinking tokens eat the output
+          // Flash models may "think" by default; thinking tokens eat the output
           // budget and add long latency. Structured JSON tasks don't need it.
           thinkingConfig: { thinkingBudget: 0 }
         }
@@ -238,6 +238,17 @@ ACCURACY RULES (critical): connections[] is the single source of truth for the c
   };
 }
 
+async function listModels(env){
+ if(!env.GEMINI_API_KEY) return {ok:false,category:"auth",error:"GEMINI_API_KEY is not configured."};
+ const t0=Date.now();
+ try{
+  const r=await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200",{headers:{"x-goog-api-key":env.GEMINI_API_KEY}});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){const [code,friendly]=classify(r.status,d?.error?.message||"");return{ok:false,category:code,http_status:r.status,error:friendly,response_ms:Date.now()-t0}}
+  const models=(d.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>String(m.name||"").replace(/^models\//,"")).filter(Boolean).sort();
+  return {ok:true,configured_model:env.GEMINI_MODEL||DEFAULT_MODEL,fallback_model:FALLBACK_MODEL,count:models.length,models,response_ms:Date.now()-t0,note:"Listing does not guarantee project eligibility; ?test=1 proves generation."};
+ }catch(e){return{ok:false,category:"network",error:"Could not reach Gemini models list.",response_ms:Date.now()-t0}}
+}
 // Real connection test: actually calls Gemini (text, and optionally image).
 // 1x1 red PNG used only to prove the image path accepts inlineData.
 const TEST_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -277,6 +288,11 @@ export default {
     const model = env.GEMINI_MODEL || DEFAULT_MODEL;
     if (url.pathname === "/api/health") {
       const test = url.searchParams.get("test");
+      if (url.searchParams.get("models") === "1") {
+        if (!rate("models:" + (req.headers.get("cf-connecting-ip") || "local"), 6))
+          return json({ ok: false, category: "rate_limited", error: "Too many model list requests — wait a minute." }, 429);
+        return json(await listModels(env));
+      }
       if (test === "1" || test === "text" || test === "image") {
         if (!rate("health:" + (req.headers.get("cf-connecting-ip") || "local"), 6))
           return json({ ok: false, category: "rate_limited", error: "Too many health tests — wait a minute." }, 429);
@@ -286,7 +302,7 @@ export default {
         ok: true, provider: "gemini", key_configured: !!env.GEMINI_API_KEY,
         ai_configured: !!env.GEMINI_API_KEY, model,
         mode: env.GEMINI_API_KEY ? "live" : "demo",
-        note: "Add ?test=1 for a real Gemini text call, ?test=image for an image call."
+        note: "Add ?test=1 for a real Gemini text call, ?test=image for an image call, ?models=1 to list generateContent models."
       });
     }
     if (req.method !== "POST") return json({ error: "POST only", code: "invalid_request" }, 405);
