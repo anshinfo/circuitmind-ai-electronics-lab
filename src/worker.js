@@ -61,14 +61,11 @@ async function geminiOnce(env, model, prompt, images, maxTokens, timeoutMs) {
       headers: { "x-goog-api-key": env.GEMINI_API_KEY, "content-type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts }],
-        generationConfig: {
-          maxOutputTokens: maxTokens,
-          responseMimeType: "application/json",
-          temperature: 0.4,
-          // Flash models may "think" by default; thinking tokens eat the output
-          // budget and add long latency. Structured JSON tasks don't need it.
-          thinkingConfig: { thinkingBudget: 0 }
-        }
+        // Minimal generationConfig only: gemini-3.5-flash-lite rejects
+        // thinkingConfig (and other optional fields) with HTTP 400
+        // "Request contains an invalid argument." JSON shape is enforced
+        // by the prompt + parseJSON/validation below instead.
+        generationConfig: { maxOutputTokens: maxTokens }
       })
     });
     const txt = await r.text();
