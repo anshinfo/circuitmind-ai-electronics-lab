@@ -354,12 +354,71 @@ function renderInv(){const q=($("q").value||"").toLowerCase(),cf=$("catF").value
  <div class="card"><span class="tag">${CATL[c.category]||c.category}</span>${c.demo?'<span class="tag miss">demo</span>':""}
  <h3>${esc(c.name)}</h3><div class="row"><div><label>Qty</label><input type="number" min="0" value="${c.quantity}" onchange="inv[${i}].quantity=+this.value;saveInv()"></div>
  <div><button class="btn2" onclick="inv.splice(${i},1);saveInv()">Remove</button></div></div></div>`).join("")||'<p class="mut">Inventory is empty — scan a photo, load the demo, or add components manually.</p>'}
-function ownedNames(){return inv.map(c=>c.name.toLowerCase())}
-function match(p){const own=ownedNames();const has=r=>own.some(o=>o.includes(r.toLowerCase().split(" ")[0])||r.toLowerCase().includes(o.split(" ")[0]));
- const req=p.required||[];return{owned:req.filter(has),missing:req.filter(r=>!has(r))}}
+// Deterministic owned/missing matching — mirrored from src/worker.js.
+// Resistor values matter: generic/assorted stock counts, wrong value doesn't.
+const MATCH_STOP = new Set(["module","board","component","components","assortment","assorted","various","pack","set","kit","the","a","an","for","with","and"]);
+function normTokens(name) {
+  return String(name || "").toLowerCase()
+    .replace(/Ω|ω/g, " ohm ").replace(/ohms?\b/g, " ohm ")
+    .replace(/[^a-z0-9.]+/g, " ").split(/\s+/).filter(Boolean)
+    .map(t => t.replace(/s$/, "")) // resistors->resistor, leds->led, motors->motor
+    .filter(t => t && !MATCH_STOP.has(t));
+}
+// Parse a resistance in ohms: "220Ω", "220 ohm", "220R", "4.7k", "10k ohm", "1M".
+function resistorOhms(name) {
+  const s = String(name || "").toLowerCase().replace(/Ω|ω/g, " ohm ");
+  const m = s.match(/(\d+(?:\.\d+)?)\s*([km])?\s*(?:ohm|r\b)/) ||
+            s.match(/(\d+(?:\.\d+)?)\s*([km])\b[^a-z]*resistor/);
+  if (!m) return null;
+  const v = parseFloat(m[1]) * (m[2] === "k" ? 1000 : m[2] === "m" ? 1e6 : 1);
+  return isFinite(v) && v > 0 ? v : null;
+}
+function isResistor(name) { return /\bresistors?\b/i.test(name || "") || resistorOhms(name) != null; }
+function voltageOf(name) {
+  const m = String(name || "").toLowerCase().match(/(\d+(?:\.\d+)?)\s*v\b/);
+  return m ? parseFloat(m[1]) : null;
+}
+// Does one owned item satisfy one required item?
+function itemMatches(required, owned) {
+  // Resistors: value matters. A generic/assorted resistor stock counts
+  // (user picks the value); a specific wrong value does NOT count.
+  if (isResistor(required)) {
+    if (!/\bresistors?\b/i.test(owned)) return false; // photoresistor/LDR is not a resistor
+    const variable = /variable|potentiometer|trimpot|preset/i;
+    if (variable.test(required) !== variable.test(owned)) return false;
+    if (variable.test(required)) return true;
+    const need = resistorOhms(required), have = resistorOhms(owned);
+    if (need == null || have == null) return true; // generic stock / generic need
+    return Math.abs(have - need) / need <= 0.1; // exact value (±10% tolerance band)
+  }
+  if (/\bresistors?\b/i.test(owned)) return false;
+  const rv = voltageOf(required), ov = voltageOf(owned);
+  if (rv != null && ov != null && rv !== ov) return false; // 5V need != 12V supply
+  const rt = normTokens(required).filter(t => t !== "ohm" && !/^\d+(\.\d+)?v?$/.test(t));
+  const ot = normTokens(owned).filter(t => t !== "ohm" && !/^\d+(\.\d+)?v?$/.test(t));
+  if (!rt.length || !ot.length) return false;
+  const rSet = new Set(rt), oSet = new Set(ot);
+  // Match when one side's core tokens are contained in the other
+  // ("LED" owned satisfies "red LED"; "HC-SR04 ultrasonic sensor" owned
+  // satisfies "ultrasonic sensor") — but a single shared first word like
+  // "water" no longer makes a water-level sensor count as a water pump.
+  if (rt.every(t => oSet.has(t))) return true;
+  // Owned-generic satisfies a qualified need ("LED" -> "red LED") unless the
+  // extra required words change the part type ("LED" is not an "LED strip",
+  // a plain "motor" is not a "servo motor").
+  const TYPE_WORDS = new Set(["strip","servo","stepper","gear","brushless","peristaltic","submersible","capacitive","waterproof","bluetooth","wifi","wireless","solar"]);
+  return ot.every(t => rSet.has(t)) && !rt.some(t => !oSet.has(t) && TYPE_WORDS.has(t));
+}
+function matchInventory(required, inventoryNames) {
+  const owned = [], missing = [];
+  for (const r of required || [])
+    (inventoryNames.some(o => itemMatches(r, o)) ? owned : missing).push(r);
+  return { owned, missing };
+}
+function match(p){const req=p.required&&p.required.length?p.required:[...(p.owned||[]),...(p.missing||[])];return matchInventory(req,inv.map(c=>c.name))}
 // ---- Projects ----
 const ART=[["🌱","#06d6a0,#4cc9f0"],["🤖","#7b5cff,#ff7ac6"],["🏠","#ffb703,#ff6b6b"],["🔐","#4cc9f0,#7b5cff"],["🌦️","#38bdf8,#06d6a0"],["🚗","#ff6b6b,#ffb703"],["💡","#f59e0b,#ff7ac6"],["🛰️","#6366f1,#4cc9f0"]];
-function projCard(p,i,store){const m=p.owned||p.missing?{owned:p.owned||[],missing:p.missing||[]}:match(p);
+function projCard(p,i,store){const m=match(p);
  const a=ART[Math.abs([...String(p.title||"")].reduce((x,c)=>x+c.charCodeAt(0),0))%ART.length];
  const dc=String(p.difficulty||"Beginner").toLowerCase();
  return`<div class="card"><div class="art" style="background:linear-gradient(135deg,${a[1]})">${a[0]}</div><span class="tag ${dc}">${esc(p.difficulty||"")}</span><span class="tag">⏱ ${esc(p.time||"")}</span><span class="tag">${p.source==="template"?"starter idea":"✨ AI idea"}</span>
@@ -388,7 +447,7 @@ function getConnections(p){
  return req.slice(1).map((r,i)=>({from_component:r,from_pin:"signal",to_component:req[0]||"Board",to_pin:"free pin — verify",wire_color:Object.keys(WIRE_HEX)[i%10],note:"Proposed — verify pin & voltage (3.3V vs 5V), share GND"}));
 }
 window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProjects[i]:ideaProjects[i];if(!p)return;
- const m=p.owned||p.missing?{owned:p.owned||[],missing:p.missing||[]}:match(p);
+ const m=match(p);
  const conns=getConnections(p); // SINGLE SOURCE for diagram + table + pin check
  const nodes=[...new Set(conns.flatMap(c=>[c.from_component,c.to_component]))].slice(0,10);
  const pos={};nodes.forEach((n,k)=>pos[n]=[120+(k%4)*210,80+Math.floor(k/4)*160]);
