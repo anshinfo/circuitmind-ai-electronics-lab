@@ -1,22 +1,24 @@
-// CircuitMind — Cloudflare Worker: static assets + secure OpenAI proxy.
-// Secret: OPENAI_API_KEY (wrangler secret put / dashboard). Never sent to browser.
-// Model: OPENAI_MODEL env, default a vision-capable model. No other provider/fallback.
-const API = "https://api.openai.com/v1/responses";
-const DEFAULT_MODEL = "gpt-4o-mini";
+// CircuitMind — Cloudflare Worker: static assets + secure OpenRouter proxy.
+// Secret: OPENROUTER_API_KEY (wrangler secret put / dashboard). Never sent to browser, never in code.
+// Model: OPENROUTER_MODEL env, default "openrouter/free". Vision: if the free router
+// is selected, a free vision-capable model is discovered from the OpenRouter
+// catalogue. Never silently switches to a paid model; no paid fallback, ever.
+const OR = "https://openrouter.ai/api/v1";
+const DEFAULT_MODEL = "openrouter/free";
 const hits = new Map();
 function rate(ip){const n=Date.now(),a=(hits.get(ip)||[]).filter(t=>n-t<60000);a.push(n);hits.set(ip,a);return a.length<=12}
 function json(o,s=200){return new Response(JSON.stringify(o),{status:s,headers:{"content-type":"application/json","cache-control":"no-store"}})}
-async function openai(env,body,timeout=90000){
+async function orFetch(env,path,body,timeout=90000){
   const c=new AbortController();const t=setTimeout(()=>c.abort(),timeout);
   try{
-    const r=await fetch(API,{method:"POST",signal:c.signal,
-      headers:{Authorization:`Bearer ${env.OPENAI_API_KEY}`,"content-type":"application/json"},
+    const r=await fetch(OR+path,{method:"POST",signal:c.signal,
+      headers:{Authorization:`Bearer ${env.OPENROUTER_API_KEY}`,"content-type":"application/json","HTTP-Referer":"https://circuitmind.anshpatel4090.workers.dev","X-Title":"CircuitMind"},
       body:JSON.stringify(body)});
     const txt=await r.text();let data;try{data=JSON.parse(txt)}catch{data={}}
-    if(!r.ok)throw new Error(`OpenAI ${r.status}: ${data?.error?.message||"request failed"}`);
+    if(!r.ok)throw new Error(`OpenRouter ${r.status}: ${data?.error?.message||"request failed"} (free model availability can vary — please retry)`);
     return data;
   }catch(e){
-    if(e.name==="AbortError")throw new Error("OpenAI request timed out. Please retry.");
+    if(e.name==="AbortError")throw new Error("OpenRouter request timed out — free models can be slow. Please retry.");
     throw e;
   }finally{clearTimeout(t)}
 }
@@ -29,7 +31,9 @@ function extractText(d){
       if(typeof c.text==="string"&&c.text)return c.text;
     }
   }
-  throw new Error("OpenAI returned no usable output. Please retry.");
+  const chat=d.choices?.[0]?.message?.content;
+  if(typeof chat==="string"&&chat)return chat;
+  throw new Error("OpenRouter returned no usable output. Please retry.");
 }
 function parseJSON(t){
   const s=String(t).replace(/```json|```/g,"").trim();
@@ -41,51 +45,29 @@ const str=(v,n)=>String(v??"").slice(0,n);
 const strArr=(v,n=12)=>Array.isArray(v)?v.slice(0,n).map(x=>str(x,300)):[];
 const CATS=["microcontroller","sensor","motor","display","led","passive","communication","power","robotics","accessory"];
 
-const componentSchema={
-  type:"object",additionalProperties:false,
-  required:["components","uncertain_items","image_summary","follow_up_questions"],
-  properties:{
-    components:{type:"array",items:{type:"object",additionalProperties:false,
-      required:["name","model","category","quantity","confidence","identification_status","function","evidence","notes"],
-      properties:{
-        name:{type:"string"},model:{type:"string"},
-        category:{type:"string",enum:CATS},
-        quantity:{type:"integer"},confidence:{type:"number"},
-        identification_status:{type:"string",enum:["likely_identified","uncertain","unknown"]},
-        function:{type:"string"},evidence:{type:"string"},notes:{type:"string"}}}},
-    uncertain_items:{type:"array",items:{type:"string"}},
-    image_summary:{type:"string"},
-    follow_up_questions:{type:"array",items:{type:"string"}}
-  }};
-const projectItem={type:"object",additionalProperties:false,
-  required:["title","pitch","what","why","difficulty","time","required","owned","missing","compatibility","alternatives","learning","feasibility","next_steps","wiring","code","safety"],
-  properties:{
-    title:{type:"string"},pitch:{type:"string"},what:{type:"string"},why:{type:"string"},
-    difficulty:{type:"string",enum:["Beginner","Intermediate","Advanced"]},
-    time:{type:"string"},
-    required:{type:"array",items:{type:"string"}},
-    owned:{type:"array",items:{type:"string"}},
-    missing:{type:"array",items:{type:"string"}},
-    compatibility:{type:"string"},alternatives:{type:"string"},
-    learning:{type:"array",items:{type:"string"}},
-    feasibility:{type:"string"},
-    next_steps:{type:"array",items:{type:"string"}},
-    wiring:{type:"array",items:{type:"object",additionalProperties:false,
-      required:["from","to","note"],
-      properties:{from:{type:"string"},to:{type:"string"},note:{type:"string"}}}},
-    code:{type:"string"},
-    safety:{type:"array",items:{type:"string"}}}};
-const projectsSchema={type:"object",additionalProperties:false,required:["projects"],
-  properties:{projects:{type:"array",items:projectItem}}};
-
-function structured(name,schema){
-  return {format:{type:"json_schema",name,strict:true,schema}};
-}
 const VISION_PROMPT=`You are an expert electronics component identification assistant for students and makers.
 Examine the uploaded photograph(s) carefully. Identify visible electronic components, development boards, modules, sensors, actuators, connectors and accessories.
 For every component return name, likely model/part, category, estimated quantity, confidence 0-1, visual evidence, main function in simple friendly words, and notes (important specs only if confidently identifiable).
 Distinguish confirmed from uncertain. Do not invent models, specs or quantities. If unreliable, mark unknown/uncertain and ask a follow-up question. Do not assume similar modules are interchangeable.`;
 
+let visionCache={id:null,at:0};
+async function visionModel(env){
+  const want=env.OPENROUTER_MODEL||DEFAULT_MODEL;
+  if(want!==DEFAULT_MODEL)return want;
+  if(visionCache.id&&Date.now()-visionCache.at<600000)return visionCache.id;
+  // Discover a free vision-capable model from the catalogue; never pick paid.
+  try{
+    const r=await fetch(OR+"/models");const d=await r.json();
+    const zero=v=>v==="0"||v===0||v==="0.0";
+    const free=(d.data||[]).filter(m=>{
+      const p=m.pricing||{};
+      const mods=m.architecture?.input_modalities||m.architecture?.modality||"";
+      return (String(m.id).endsWith(":free")||(zero(p.prompt)&&zero(p.completion)))
+        && JSON.stringify(mods).includes("image")});
+    if(free.length){visionCache={id:free[0].id,at:Date.now()};return free[0].id}
+  }catch{}
+  return DEFAULT_MODEL; // router may still route to vision; error surfaced honestly if not
+}
 async function analyze(env,body){
   const imgs=body.images||[];
   if(!Array.isArray(imgs)||!imgs.length||imgs.length>4)throw new Error("Send 1-4 images");
@@ -93,12 +75,18 @@ async function analyze(env,body){
     if(typeof im!=="string"||!/^data:image\/(jpeg|png|webp);base64,/.test(im))throw new Error("Only JPG/PNG/WEBP data URLs");
     if(im.length>4_500_000)throw new Error("Image too large after compression (max ~3MB each)");
   }
-  const model=env.OPENAI_MODEL||DEFAULT_MODEL;
-  const content=[{type:"input_text",text:VISION_PROMPT},
-    ...imgs.map(u=>({type:"input_image",image_url:u,detail:"auto"}))];
-  const d=await openai(env,{model,input:[{role:"user",content}],
-    text:structured("component_scan",componentSchema)});
-  const out=parseJSON(extractText(d));
+  const model=await visionModel(env);
+  const shape=' Return ONLY JSON: {"components":[{"name":"","model":"","category":"microcontroller|sensor|motor|display|led|passive|communication|power|robotics|accessory","quantity":1,"confidence":0.0,"identification_status":"likely_identified|uncertain|unknown","function":"","evidence":"","notes":""}],"uncertain_items":[],"image_summary":"","follow_up_questions":[]}';
+  const content=[{type:"input_text",text:VISION_PROMPT+shape},
+    ...imgs.map(u=>({type:"input_image",image_url:u}))];
+  let out,last;
+  for(let i=0;i<2;i++){
+    try{
+      const d=await orFetch(env,"/responses",{model,input:[{role:"user",content}]});
+      out=parseJSON(extractText(d));break;
+    }catch(e){last=e;if(!/invalid JSON|no usable/i.test(e.message))throw e}
+  }
+  if(!out)throw last;
   if(!Array.isArray(out.components))throw new Error("AI output failed validation. Please retry.");
   out.components=out.components.slice(0,60).map(c=>({
     name:str(c.name||"Unknown",120),model:str(c.model,80),
@@ -125,7 +113,7 @@ function cleanProject(p){
     code:str(p.code,20000),safety:strArr(p.safety)};
 }
 async function generate(env,body,kind){
-  const model=env.OPENAI_MODEL||DEFAULT_MODEL;
+  const model=env.OPENROUTER_MODEL||DEFAULT_MODEL;
   const inv=JSON.stringify((Array.isArray(body.inventory)?body.inventory:[]).slice(0,80));
   const common=`You are an experienced electronics engineer, robotics developer and creative inventor who explains things simply for students and teachers. Inventory JSON: ${inv}. Skill: ${str(body.skill||"Beginner",30)}. Never claim a project is buildable if essential parts are missing — list them under missing. Wiring is proposed and must be reviewed; say so in notes. Arduino code is unverified until tested on hardware; include pin definitions and comments. Low-voltage DC only, never mains.`;
   const prompt=kind==="idea"
@@ -134,9 +122,9 @@ async function generate(env,body,kind){
   let last;
   for(let i=0;i<2;i++){
     try{
-      const d=await openai(env,{model,
-        input:prompt+(i?"\nPrevious output was invalid. Return valid structured output only.":""),
-        text:structured("project_ideas",projectsSchema)});
+      const shape=' Return ONLY JSON: {"projects":[{"title":"","pitch":"","what":"","why":"","difficulty":"Beginner|Intermediate|Advanced","time":"","required":[],"owned":[],"missing":[],"compatibility":"","alternatives":"","learning":[],"feasibility":"","next_steps":[],"wiring":[{"from":"","to":"","note":""}],"code":"Arduino sketch string","safety":[]}]}';
+      const d=await orFetch(env,"/responses",{model,
+        input:prompt+shape+(i?"\nPrevious output was invalid. Return valid JSON only.":"")});
       const out=parseJSON(extractText(d));
       if(!Array.isArray(out.projects)||!out.projects.length)throw new Error("No projects in AI output. Please retry.");
       return {model,projects:out.projects.slice(0,8).map(cleanProject)};
@@ -150,13 +138,13 @@ export default{async fetch(req,env){
     if(req.method!=="POST"&&url.pathname!=="/api/health")return json({error:"POST only"},405);
     const origin=req.headers.get("origin");
     if(origin){try{if(new URL(origin).host!==url.host)return json({error:"Cross-origin API calls are not allowed"},403)}catch{return json({error:"Bad origin"},403)}}
-    if(url.pathname==="/api/health")return json({ok:true,provider:"openai",
-      ai_configured:!!env.OPENAI_API_KEY,model:env.OPENAI_MODEL||DEFAULT_MODEL,
-      mode:env.OPENAI_API_KEY?"live":"demo"});
+    if(url.pathname==="/api/health")return json({ok:true,provider:"openrouter",
+      ai_configured:!!env.OPENROUTER_API_KEY,model:env.OPENROUTER_MODEL||DEFAULT_MODEL,
+      mode:env.OPENROUTER_API_KEY?"live":"demo"});
     if(!rate(req.headers.get("cf-connecting-ip")||"local"))
       return json({error:"Too many requests — wait a minute and retry.",retry:true},429);
-    if(!env.OPENAI_API_KEY)
-      return json({error:"Demo mode: OPENAI_API_KEY is not configured on the server. Add it as a Cloudflare Worker secret to enable real AI.",demo:true},503);
+    if(!env.OPENROUTER_API_KEY)
+      return json({error:"Demo mode: OPENROUTER_API_KEY is not configured on the server. Add it as a Cloudflare Worker secret to enable real AI.",demo:true},503);
     let body;try{body=await req.json()}catch{return json({error:"Invalid JSON body"},400)}
     try{
       if(url.pathname==="/api/analyze")return json(await analyze(env,body));
