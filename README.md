@@ -99,3 +99,14 @@ npx wrangler dev
 ## Safety
 Low-voltage DC only. Never connect mains to hobby circuits. Verify pin voltage
 (3.3V vs 5V), polarity, and motor-driver requirements before powering.
+
+## Rate-limit / 429 handling
+Free OpenRouter models have provider capacity limits, so a single model can
+return HTTP 429. The Worker discovers free models from the OpenRouter
+catalogue (vision requests only go to image-capable free models), tries up
+to 6 compatible free models with exponential backoff + jitter, respects
+short `Retry-After` headers, and never falls back to a paid model. Auth
+failures stop immediately. If every free model is busy the API returns
+503 `ai_busy` and the UI keeps uploaded images/inventory with a Retry
+button. Diagnostics log model, status, category, attempt and duration —
+never the API key or image contents.

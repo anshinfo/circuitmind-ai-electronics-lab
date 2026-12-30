@@ -7,3 +7,7 @@ binding = "ASSETS"
 [vars]
 OPENROUTER_MODEL = "openrouter/free"
 # Secret (do NOT put here): wrangler secret put OPENROUTER_API_KEY
+# Optional comma-separated free-model preference lists (free models only;
+# catalogue discovery adds more). Vision list must support image input.
+# OPENROUTER_VISION_MODELS = "nvidia/nemotron-3.5-super-vl:free,google/gemma-4-31b-it:free"
+# OPENROUTER_TEXT_MODELS = "z-ai/glm-5.3:free"
