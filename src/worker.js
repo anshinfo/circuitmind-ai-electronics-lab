@@ -116,14 +116,18 @@ function parseJSON(t) {
 
 // Configured model first; on retryable failure, ONE fallback Gemini model.
 // Auth/invalid/refusal errors surface immediately with their real category.
-async function callGemini(env, { prompt, images = [], maxTokens, timeoutMs, validate }) {
+async function callGemini(env, { prompt, images = [], maxTokens, timeoutMs, budgetMs = 75000, validate }) {
+  const deadline = Date.now() + budgetMs; // overall cap across BOTH models
   const primary = env.GEMINI_MODEL || DEFAULT_MODEL;
   const models = [...new Set([primary, FALLBACK_MODEL])];
   const tried = []; let last;
   for (let i = 0; i < models.length; i++) {
     const model = models[i]; tried.push(model);
+    const remaining = deadline - Date.now();
+    if (i > 0 && remaining < 8000) break; // no time for a useful fallback attempt
     try {
-      const text = await geminiOnce(env, model, prompt, images, maxTokens, timeoutMs);
+      const text = await geminiOnce(env, model, prompt, images, maxTokens,
+        Math.max(5000, Math.min(timeoutMs, remaining)));
       const out = validate(parseJSON(text)); // throws bad_output
       return { provider: "gemini", model, out, attempts: tried.length, models_tried: tried };
     } catch (e) {
@@ -131,7 +135,7 @@ async function callGemini(env, { prompt, images = [], maxTokens, timeoutMs, vali
       logDiag({ model, status: e.status || 0, category: e.code || "error", attempt: i + 1,
         will_retry: RETRYABLE.has(e.code) && i < models.length - 1 });
       if (!RETRYABLE.has(e.code)) throw e; // auth, invalid_request, refusal: stop
-      if (i < models.length - 1) {
+      if (i < models.length - 1 && deadline - Date.now() > 9000) {
         let wait = 600 + Math.random() * 400;
         if (e.retryAfter != null && e.retryAfter <= 3) wait = Math.max(wait, e.retryAfter * 1000);
         await sleep(wait);
@@ -185,53 +189,136 @@ async function analyze(env, body) {
   return { provider: res.provider, model: res.model, attempts: res.attempts, models_tried: res.models_tried, ...out };
 }
 
+
+// ---- Deterministic owned/missing matching (never trust the AI for this) ----
+// Mirrored in public/index.html for starter templates; keep both in sync.
+const MATCH_STOP = new Set(["module","board","component","components","assortment","assorted","various","pack","set","kit","the","a","an","for","with","and"]);
+function normTokens(name) {
+  return String(name || "").toLowerCase()
+    .replace(/Ω|ω/g, " ohm ").replace(/ohms?\b/g, " ohm ")
+    .replace(/[^a-z0-9.]+/g, " ").split(/\s+/).filter(Boolean)
+    .map(t => t.replace(/s$/, "")) // resistors->resistor, leds->led, motors->motor
+    .filter(t => t && !MATCH_STOP.has(t));
+}
+// Parse a resistance in ohms: "220Ω", "220 ohm", "220R", "4.7k", "10k ohm", "1M".
+function resistorOhms(name) {
+  const s = String(name || "").toLowerCase().replace(/Ω|ω/g, " ohm ");
+  const m = s.match(/(\d+(?:\.\d+)?)\s*([km])?\s*(?:ohm|r\b)/) ||
+            s.match(/(\d+(?:\.\d+)?)\s*([km])\b[^a-z]*resistor/);
+  if (!m) return null;
+  const v = parseFloat(m[1]) * (m[2] === "k" ? 1000 : m[2] === "m" ? 1e6 : 1);
+  return isFinite(v) && v > 0 ? v : null;
+}
+function isResistor(name) { return /\bresistors?\b/i.test(name || "") || resistorOhms(name) != null; }
+function voltageOf(name) {
+  const m = String(name || "").toLowerCase().match(/(\d+(?:\.\d+)?)\s*v\b/);
+  return m ? parseFloat(m[1]) : null;
+}
+// Does one owned item satisfy one required item?
+function itemMatches(required, owned) {
+  // Resistors: value matters. A generic/assorted resistor stock counts
+  // (user picks the value); a specific wrong value does NOT count.
+  if (isResistor(required)) {
+    if (!/\bresistors?\b/i.test(owned)) return false; // photoresistor/LDR is not a resistor
+    const variable = /variable|potentiometer|trimpot|preset/i;
+    if (variable.test(required) !== variable.test(owned)) return false;
+    if (variable.test(required)) return true;
+    const need = resistorOhms(required), have = resistorOhms(owned);
+    if (need == null || have == null) return true; // generic stock / generic need
+    return Math.abs(have - need) / need <= 0.1; // exact value (±10% tolerance band)
+  }
+  if (/\bresistors?\b/i.test(owned)) return false;
+  const rv = voltageOf(required), ov = voltageOf(owned);
+  if (rv != null && ov != null && rv !== ov) return false; // 5V need != 12V supply
+  const rt = normTokens(required).filter(t => t !== "ohm" && !/^\d+(\.\d+)?v?$/.test(t));
+  const ot = normTokens(owned).filter(t => t !== "ohm" && !/^\d+(\.\d+)?v?$/.test(t));
+  if (!rt.length || !ot.length) return false;
+  const rSet = new Set(rt), oSet = new Set(ot);
+  // Match when one side's core tokens are contained in the other
+  // ("LED" owned satisfies "red LED"; "HC-SR04 ultrasonic sensor" owned
+  // satisfies "ultrasonic sensor") — but a single shared first word like
+  // "water" no longer makes a water-level sensor count as a water pump.
+  if (rt.every(t => oSet.has(t))) return true;
+  // Owned-generic satisfies a qualified need ("LED" -> "red LED") unless the
+  // extra required words change the part type ("LED" is not an "LED strip",
+  // a plain "motor" is not a "servo motor").
+  const TYPE_WORDS = new Set(["strip","servo","stepper","gear","brushless","peristaltic","submersible","capacitive","waterproof","bluetooth","wifi","wireless","solar"]);
+  return ot.every(t => rSet.has(t)) && !rt.some(t => !oSet.has(t) && TYPE_WORDS.has(t));
+}
+function matchInventory(required, inventoryNames) {
+  const owned = [], missing = [];
+  for (const r of required || [])
+    (inventoryNames.some(o => itemMatches(r, o)) ? owned : missing).push(r);
+  return { owned, missing };
+}
+
 const WIRE_COLORS = ["red","black","yellow","green","blue","orange","white","purple","brown","grey"];
 function cleanConnections(p) {
   let list = Array.isArray(p.connections) ? p.connections : [];
   if (!list.length && Array.isArray(p.wiring))
     list = p.wiring.map(w => ({ from_component: w.from, from_pin: "", to_component: w.to, to_pin: "", note: w.note }));
-  return list.slice(0, 32).map((c, i) => ({
+  return list.slice(0, 16).map((c, i) => ({
     from_component: str(c.from_component, 80), from_pin: str(c.from_pin, 30),
     to_component: str(c.to_component, 80), to_pin: str(c.to_pin, 30),
     wire_color: WIRE_COLORS.includes(String(c.wire_color || "").toLowerCase())
       ? String(c.wire_color).toLowerCase() : WIRE_COLORS[i % WIRE_COLORS.length],
-    note: str(c.note, 300)
+    note: str(c.note, 160)
   })).filter(c => c.from_component && c.to_component);
 }
-function cleanProject(p) {
+function cleanProject(p, inventoryNames = []) {
   return {
-    title: str(p.title || "Untitled invention", 140), pitch: str(p.pitch, 400),
-    what: str(p.what, 800), why: str(p.why, 600),
+    title: str(p.title || "Untitled invention", 100), pitch: str(p.pitch, 220),
+    what: str(p.what, 350), why: str(p.why, 250),
     difficulty: ["Beginner", "Intermediate", "Advanced"].includes(p.difficulty) ? p.difficulty : "Beginner",
-    time: str(p.time, 60), required: strArr(p.required, 24), owned: strArr(p.owned, 24),
-    missing: strArr(p.missing, 24), compatibility: str(p.compatibility, 600),
-    alternatives: str(p.alternatives, 600), learning: strArr(p.learning),
-    feasibility: str(p.feasibility, 300), next_steps: strArr(p.next_steps, 14),
+    time: str(p.time, 40), required: strArr(p.required, 10),
+    // owned/missing recomputed deterministically below — AI values ignored.
+    owned: [], missing: [], compatibility: str(p.compatibility, 300),
+    alternatives: str(p.alternatives, 200), learning: strArr(p.learning, 4),
+    feasibility: str(p.feasibility, 150), next_steps: strArr(p.next_steps, 5),
     // connections[] is the SINGLE SOURCE OF TRUTH: diagram, wiring table and
     // code pin check all derive from it. Legacy wiring[] is converted.
     connections: cleanConnections(p),
     wiring: cleanConnections(p).map(c => ({
       from: c.from_component + " " + c.from_pin,
       to: c.to_component + " " + c.to_pin, note: c.note })),
-    code: str(p.code, 20000), safety: strArr(p.safety)
+    code: str(p.code, 8000), safety: strArr(p.safety, 4)
   };
+}
+// Fill owned/missing from the real inventory (resistor values included).
+function withMatch(p, inventoryNames) {
+  const req = p.required.length ? p.required : [...p.owned, ...p.missing];
+  p.required = req;
+  Object.assign(p, matchInventory(req, inventoryNames));
+  return p;
 }
 
 async function generate(env, body, kind) {
-  const inv = JSON.stringify((Array.isArray(body.inventory) ? body.inventory : []).slice(0, 80));
-  const common = `You are an experienced electronics engineer, robotics developer and creative inventor who explains things simply for students and teachers. Inventory JSON: ${inv}. Skill: ${str(body.skill || "Beginner", 30)}. Never claim a project is buildable if essential parts are missing — list them under missing. Wiring is proposed and must be reviewed; say so in notes. Arduino code is unverified until tested on hardware; include pin definitions and comments, keep each sketch concise (under 60 lines). Low-voltage DC only, never mains. Keep every text field brief (1-2 sentences) so the JSON stays compact.
-ACCURACY RULES (critical): connections[] is the single source of truth for the circuit diagram, wiring table AND code. List EVERY wire: power (VCC/5V/3.3V), ground (GND), and each signal, with exact component names and exact pin names (e.g. Arduino Uno D7, A0, 5V, GND; sensor VCC, GND, OUT). The Arduino code MUST use exactly the pins named in connections[] — define them as named constants at the top (e.g. const int SOIL_PIN = A0;) and never use a pin that is not in connections[]. Check voltage compatibility (3.3V vs 5V logic), common ground, current limits (never power motors/pumps/servos/relays coils directly from a GPIO pin — use a driver/transistor/relay module and a suitable supply), I2C addresses, and pull-up resistors where needed. If a part's exact pinout is uncertain, say so in compatibility instead of guessing.`;
+  const invItems = (Array.isArray(body.inventory) ? body.inventory : []).slice(0, 40);
+  const inventoryNames = invItems.map(c => str(c && c.name, 80)).filter(Boolean);
+  // Compact inventory for the prompt: name + qty only (evidence/notes bloat
+  // the request and slow generation for no benefit here).
+  const inv = JSON.stringify(invItems.map(c => ({
+    name: str(c && c.name, 60), qty: Math.max(1, parseInt(c && c.quantity) || 1)
+  })).filter(c => c.name));
+  const common = `You are an electronics engineer/inventor explaining simply for students. Inventory JSON: ${inv}. Skill: ${str(body.skill || "Beginner", 30)}. Use exact inventory names in "required" for parts the user owns; name any other essential part in "required" too (the server computes owned/missing — do not output them). For resistors always state the value (e.g. "220 ohm resistor"). Never claim buildable if essential parts are missing. Low-voltage DC only, never mains. Arduino code is unverified until tested; wiring is proposed and must be reviewed.
+ACCURACY: connections[] is the single source for diagram, wiring table AND code. List EVERY wire (VCC, GND, signals; max 14) with exact component + pin names (e.g. Arduino Uno D7/A0/5V/GND; sensor VCC/GND/OUT). Code must define pin constants matching connections[] and use no other pins. Check 3.3V/5V compatibility, common ground, current (never power motors/pumps/servos/relay coils from GPIO — driver/relay module + suitable supply), I2C/pull-ups. If a pinout is uncertain, say so in compatibility instead of guessing.
+BE CONCISE (speed matters): pitch/what/why/compatibility = 1 short sentence each; learning max 3 items; next_steps max 4 short steps; safety max 3; code under 35 lines with brief comments.`;
   const prompt = kind === "idea"
-    ? `${common} User idea: "${str(body.idea, 500)}". Design ONE practical build that uses owned parts where possible: concept, working principle, architecture, components owned/missing, wiring, Arduino code, assembly/testing steps, safety and improvements.`
-    : `${common} Mode: ${str(body.mode || "own", 20)} (own=only owned parts, few=allow a few missing, dream=big new inventions). Duration: ${str(body.duration || "any", 40)}. Generate 5 diverse, creative, realistic projects across smart home, robotics, IoT, automation, environment, agriculture, security, wearable, assistive tech, education and creative inventions. Prioritise owned components; avoid basic LED-blink projects. Vary difficulty: Beginner, Intermediate, Advanced.`;
-  const shape = ' Return ONLY JSON: {"projects":[{"title":"","pitch":"","what":"","why":"","difficulty":"Beginner|Intermediate|Advanced","time":"","required":[],"owned":[],"missing":[],"compatibility":"","alternatives":"","learning":[],"feasibility":"","next_steps":[],"connections":[{"from_component":"","from_pin":"","to_component":"","to_pin":"","wire_color":"red|black|yellow|green|blue|orange|white|purple","note":""}],"code":"Arduino sketch string","safety":[]}]}';
+    ? `${common} User idea: "${str(body.idea, 500)}". Design ONE practical build using owned parts where possible.`
+    : `${common} Mode: ${str(body.mode || "own", 20)} (own=only owned parts, few=allow a few missing, dream=big new inventions). Duration: ${str(body.duration || "any", 40)}. Generate exactly 3 diverse, creative, realistic projects (vary: smart home, robotics, IoT, automation, environment, agriculture, security, wearable, assistive, education). Prioritise owned components; avoid basic LED-blink. Vary difficulty.`;
+  const shape = ' Return ONLY JSON: {"projects":[{"title":"","pitch":"","what":"","why":"","difficulty":"Beginner|Intermediate|Advanced","time":"","required":[],"compatibility":"","alternatives":"","learning":[],"feasibility":"","next_steps":[],"connections":[{"from_component":"","from_pin":"","to_component":"","to_pin":"","wire_color":"red|black|yellow|green|blue|orange|white|purple","note":""}],"code":"Arduino sketch string","safety":[]}]}';
+  const budgetMs = Math.min(85000, Math.max(10000,
+    parseInt(env.AI_BUDGET_MS) || 75000)); // overall cap, both models
   const res = await callGemini(env, {
-    prompt: prompt + shape, maxTokens: 8192, timeoutMs: 60000,
+    prompt: prompt + shape,
+    maxTokens: kind === "idea" ? 3072 : 4096, // 3 concise projects fit easily
+    timeoutMs: 50000, budgetMs,
     validate: o => { if (!Array.isArray(o.projects) || !o.projects.length) throw new AIError("Gemini JSON had no projects. Please retry.", "bad_output", 502); return o }
   });
   return {
     provider: res.provider, model: res.model, attempts: res.attempts, models_tried: res.models_tried,
-    projects: res.out.projects.slice(0, 8).map(cleanProject)
+    projects: res.out.projects.slice(0, kind === "idea" ? 1 : 3)
+      .map(p => withMatch(cleanProject(p, inventoryNames), inventoryNames))
   };
 }
 
