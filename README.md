@@ -27,7 +27,9 @@ wiring, a circuit blueprint, Arduino code, testing and safety.
 - **AI component recognition** — confidence scores, evidence, friendly
   explanations; uncertain detections are never auto-added, you confirm each one
 - **My Component Kit** — confirm/correct/add/remove/search/filter, localStorage
-- **AI project discovery** — 5+ projects, 3 modes (Own only / Few missing /
+- **AI project discovery** — 3 concise projects per run (kept small so Gemini
+  answers well inside the timeout; overall 75s budget across both models,
+  tunable via `AI_BUDGET_MS`), 3 modes (Own only / Few missing /
   Dream Big), skill + duration filters
 - **Idea-to-invention** — describe it, AI designs against your kit
 - **Project workspace** — overview, owned/missing components, circuit blueprint
@@ -101,6 +103,9 @@ npx wrangler dev
 - Blueprint wiring is *proposed* and must be reviewed; it is not an electrical
   simulation.
 - AI Arduino code is unverified until tested on physical hardware.
+- Owned/missing is computed deterministically from your inventory (resistor
+  values included: generic/assorted resistor stock counts, a specific wrong
+  value does not) — never taken from the AI's own claim.
 - Kit/projects persist per-browser (localStorage), no accounts/cloud sync yet.
 - Template code is a starter sketch, not complete tested firmware.
 - The 3D hero loads Three.js from a CDN; offline it falls back to a gradient.
