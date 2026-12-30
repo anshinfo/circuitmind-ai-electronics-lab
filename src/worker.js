@@ -8,38 +8,82 @@ const DEFAULT_MODEL = "openrouter/free";
 const hits = new Map();
 function rate(ip){const n=Date.now(),a=(hits.get(ip)||[]).filter(t=>n-t<60000);a.push(n);hits.set(ip,a);return a.length<=12}
 function json(o,s=200){return new Response(JSON.stringify(o),{status:s,headers:{"content-type":"application/json","cache-control":"no-store"}})}
-async function orFetch(env,path,body,timeout=90000){
-  const c=new AbortController();const t=setTimeout(()=>c.abort(),timeout);
+class AIError extends Error{constructor(msg,code,status,retryAfter){super(msg);this.code=code;this.status=status;this.retryAfter=retryAfter}}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const BUSY="AI services are temporarily unavailable. Your uploaded components are saved. Please try again shortly.";
+function logDiag(o){try{console.log(JSON.stringify({event:"openrouter_attempt",...o}))}catch{}}
+async function orOnce(env,model,body,timeout){
+  const c=new AbortController();const t=setTimeout(()=>c.abort(),timeout);const t0=Date.now();
   try{
-    const r=await fetch(OR+path,{method:"POST",signal:c.signal,
+    const r=await fetch(OR+"/responses",{method:"POST",signal:c.signal,
       headers:{Authorization:`Bearer ${env.OPENROUTER_API_KEY}`,"content-type":"application/json","HTTP-Referer":"https://circuitmind.anshpatel4090.workers.dev","X-Title":"CircuitMind"},
-      body:JSON.stringify(body)});
+      body:JSON.stringify({model,...body})});
     const txt=await r.text();let data;try{data=JSON.parse(txt)}catch{data={}}
-    if(!r.ok)throw new Error(`OpenRouter ${r.status}: ${data?.error?.message||"request failed"} (free model availability can vary — please retry)`);
+    const msg=data?.error?.message||"";
+    if(!r.ok){
+      const ra=parseFloat(r.headers.get("retry-after")||"");
+      let code="provider_error";
+      if(r.status===429)code="rate_limited";
+      else if(r.status===401||r.status===403)code="auth";
+      else if(r.status>=500||r.status===408)code="provider_unavailable";
+      else if(/no endpoints|not.*support|unsupported|model.*not found|invalid model/i.test(msg))code="model_unsupported";
+      else if(r.status===400||r.status===404||r.status===422)code="invalid_request";
+      logDiag({model,status:r.status,category:code,duration_ms:Date.now()-t0});
+      throw new AIError(msg||("OpenRouter "+r.status),code,r.status,isFinite(ra)?ra:null);
+    }
+    logDiag({model,status:r.status,category:"ok",duration_ms:Date.now()-t0});
     return data;
   }catch(e){
-    if(e.name==="AbortError")throw new Error("OpenRouter request timed out — free models can be slow. Please retry.");
-    throw e;
+    if(e instanceof AIError)throw e;
+    const code=e.name==="AbortError"?"timeout":"network";
+    logDiag({model,status:0,category:code,duration_ms:Date.now()-t0});
+    throw new AIError(code==="timeout"?"request timed out":"network error",code,0,null);
   }finally{clearTimeout(t)}
+}
+const RETRYABLE=new Set(["rate_limited","provider_unavailable","timeout","network","model_unsupported","bad_output"]);
+async function orFallback(env,models,body,timeout,validate){
+  const tried=[];let last;
+  const list=[...new Set(models)].slice(0,6);
+  for(let i=0;i<list.length;i++){
+    const model=list[i];tried.push(model);
+    try{
+      const data=await orOnce(env,model,body,timeout);
+      const out=validate(data); // throws AIError bad_output on invalid JSON / empty
+      return {model,out,attempts:tried.length,models_tried:tried};
+    }catch(e){
+      last=e;
+      logDiag({model,status:e.status||0,category:e.code||"error",attempt:i+1,will_retry:RETRYABLE.has(e.code)&&i<list.length-1});
+      if(e.code==="auth")throw new AIError("AI is not configured correctly on the server. Please contact the site owner.","auth",401);
+      if(!RETRYABLE.has(e.code))throw e;
+      if(i<list.length-1){
+        // Respect Retry-After when short; otherwise move to next model instead of blocking.
+        let wait=Math.min(4000,600*Math.pow(2,i))+Math.random()*400;
+        if(e.retryAfter!=null&&e.retryAfter<=3)wait=Math.max(wait,e.retryAfter*1000);
+        await sleep(wait);
+      }
+    }
+  }
+  const ra=last&&last.retryAfter!=null?Math.ceil(last.retryAfter):30;
+  throw new AIError(BUSY,"ai_busy",503,ra);
 }
 function extractText(d){
   if(typeof d.output_text==="string"&&d.output_text)return d.output_text;
   if(Array.isArray(d.output))for(const o of d.output){
-    if(o.type==="refusal")throw new Error("The AI declined this request. Try a clearer photo.");
+    if(o.type==="refusal")throw new AIError("The AI declined this request. Try a clearer photo.","refusal",422);
     for(const c of (o.content||[])){
-      if(c.type==="refusal")throw new Error("The AI declined this request. Try a clearer photo.");
+      if(c.type==="refusal")throw new AIError("The AI declined this request. Try a clearer photo.","refusal",422);
       if(typeof c.text==="string"&&c.text)return c.text;
     }
   }
   const chat=d.choices?.[0]?.message?.content;
   if(typeof chat==="string"&&chat)return chat;
-  throw new Error("OpenRouter returned no usable output. Please retry.");
+  throw new AIError("no usable output","bad_output",502);
 }
 function parseJSON(t){
   const s=String(t).replace(/```json|```/g,"").trim();
   const i=s.indexOf("{"),j=s.lastIndexOf("}");
-  if(i<0||j<0)throw new Error("AI returned invalid JSON. Please retry.");
-  return JSON.parse(s.slice(i,j+1));
+  if(i<0||j<0)throw new AIError("invalid JSON","bad_output",502);
+  try{return JSON.parse(s.slice(i,j+1))}catch{throw new AIError("invalid JSON","bad_output",502)}
 }
 const str=(v,n)=>String(v??"").slice(0,n);
 const strArr=(v,n=12)=>Array.isArray(v)?v.slice(0,n).map(x=>str(x,300)):[];
@@ -50,23 +94,38 @@ Examine the uploaded photograph(s) carefully. Identify visible electronic compon
 For every component return name, likely model/part, category, estimated quantity, confidence 0-1, visual evidence, main function in simple friendly words, and notes (important specs only if confidently identifiable).
 Distinguish confirmed from uncertain. Do not invent models, specs or quantities. If unreliable, mark unknown/uncertain and ask a follow-up question. Do not assume similar modules are interchangeable.`;
 
-let visionCache={id:null,at:0};
-async function visionModel(env){
-  const want=env.OPENROUTER_MODEL||DEFAULT_MODEL;
-  if(want!==DEFAULT_MODEL)return want;
-  if(visionCache.id&&Date.now()-visionCache.at<600000)return visionCache.id;
-  // Discover a free vision-capable model from the catalogue; never pick paid.
+let catCache={at:0,vision:[],text:[]};
+const isFreeId=id=>id==="openrouter/free"||String(id).endsWith(":free");
+async function catalogue(){
+  if(catCache.at&&Date.now()-catCache.at<600000)return catCache;
   try{
     const r=await fetch(OR+"/models");const d=await r.json();
     const zero=v=>v==="0"||v===0||v==="0.0";
     const free=(d.data||[]).filter(m=>{
-      const p=m.pricing||{};
-      const mods=m.architecture?.input_modalities||m.architecture?.modality||"";
-      return (String(m.id).endsWith(":free")||(zero(p.prompt)&&zero(p.completion)))
-        && JSON.stringify(mods).includes("image")});
-    if(free.length){visionCache={id:free[0].id,at:Date.now()};return free[0].id}
-  }catch{}
-  return DEFAULT_MODEL; // router may still route to vision; error surfaced honestly if not
+      const p=m.pricing||{},a=m.architecture||{};
+      const inp=a.input_modalities||[],out=a.output_modalities||["text"];
+      return isFreeId(m.id)&&(zero(p.prompt)&&zero(p.completion)||String(m.id).endsWith(":free"))
+        &&out.includes("text")&&inp.includes("text")});
+    const pref=id=>{const k=["nemotron-3.5-super-vl","gemma-4-31b","gemma-4-26b","nemotron-3-nano-omni","particle-1","glm","nemotron-3-ultra","intellect"];
+      const i=k.findIndex(x=>id.includes(x));return i<0?99:i};
+    const byPref=(a,b)=>pref(a)-pref(b);
+    catCache={at:Date.now(),
+      vision:free.filter(m=>(m.architecture.input_modalities||[]).includes("image")).map(m=>m.id).sort(byPref),
+      text:free.map(m=>m.id).sort(byPref)};
+  }catch(e){logDiag({model:"catalogue",status:0,category:"catalogue_failed"})}
+  return catCache;
+}
+async function candidates(env,vision){
+  const cat=await catalogue();
+  const configured=String(vision?env.OPENROUTER_VISION_MODELS||"":env.OPENROUTER_TEXT_MODELS||"")
+    .split(",").map(x=>x.trim()).filter(Boolean);
+  const primary=env.OPENROUTER_MODEL||DEFAULT_MODEL;
+  // Free only: never silently use a paid model, even if misconfigured.
+  let list=[...configured,...(vision?cat.vision:cat.text)].filter(isFreeId);
+  if(vision)list=list.filter(id=>cat.vision.includes(id)||configured.includes(id)&&isFreeId(id));
+  if(primary!==DEFAULT_MODEL&&isFreeId(primary)&&(!vision||cat.vision.includes(primary)))list.unshift(primary);
+  list.push(DEFAULT_MODEL); // router last
+  return [...new Set(list)];
 }
 async function analyze(env,body){
   const imgs=body.images||[];
@@ -75,18 +134,14 @@ async function analyze(env,body){
     if(typeof im!=="string"||!/^data:image\/(jpeg|png|webp);base64,/.test(im))throw new Error("Only JPG/PNG/WEBP data URLs");
     if(im.length>4_500_000)throw new Error("Image too large after compression (max ~3MB each)");
   }
-  const model=await visionModel(env);
+  const models=await candidates(env,true);
   const shape=' Return ONLY JSON: {"components":[{"name":"","model":"","category":"microcontroller|sensor|motor|display|led|passive|communication|power|robotics|accessory","quantity":1,"confidence":0.0,"identification_status":"likely_identified|uncertain|unknown","function":"","evidence":"","notes":""}],"uncertain_items":[],"image_summary":"","follow_up_questions":[]}';
   const content=[{type:"input_text",text:VISION_PROMPT+shape},
     ...imgs.map(u=>({type:"input_image",image_url:u}))];
-  let out,last;
-  for(let i=0;i<2;i++){
-    try{
-      const d=await orFetch(env,"/responses",{model,input:[{role:"user",content}]});
-      out=parseJSON(extractText(d));break;
-    }catch(e){last=e;if(!/invalid JSON|no usable/i.test(e.message))throw e}
-  }
-  if(!out)throw last;
+  const res=await orFallback(env,models,{input:[{role:"user",content}],max_output_tokens:2000},60000,
+    d=>{const o=parseJSON(extractText(d));
+      if(!Array.isArray(o.components))throw new AIError("components missing","bad_output",502);return o});
+  const model=res.model;let out=res.out;
   if(!Array.isArray(out.components))throw new Error("AI output failed validation. Please retry.");
   out.components=out.components.slice(0,60).map(c=>({
     name:str(c.name||"Unknown",120),model:str(c.model,80),
@@ -98,7 +153,7 @@ async function analyze(env,body){
   out.uncertain_items=strArr(out.uncertain_items);
   out.image_summary=str(out.image_summary,500);
   out.follow_up_questions=strArr(out.follow_up_questions,6);
-  return {model,...out};
+  return {model,attempts:res.attempts,models_tried:res.models_tried,...out};
 }
 function cleanProject(p){
   return {title:str(p.title||"Untitled invention",140),pitch:str(p.pitch,400),
@@ -113,24 +168,18 @@ function cleanProject(p){
     code:str(p.code,20000),safety:strArr(p.safety)};
 }
 async function generate(env,body,kind){
-  const model=env.OPENROUTER_MODEL||DEFAULT_MODEL;
   const inv=JSON.stringify((Array.isArray(body.inventory)?body.inventory:[]).slice(0,80));
   const common=`You are an experienced electronics engineer, robotics developer and creative inventor who explains things simply for students and teachers. Inventory JSON: ${inv}. Skill: ${str(body.skill||"Beginner",30)}. Never claim a project is buildable if essential parts are missing — list them under missing. Wiring is proposed and must be reviewed; say so in notes. Arduino code is unverified until tested on hardware; include pin definitions and comments. Low-voltage DC only, never mains.`;
   const prompt=kind==="idea"
     ?`${common} User idea: "${str(body.idea,500)}". Design ONE practical build that uses owned parts where possible: concept, working principle, architecture, components owned/missing, wiring, Arduino code, assembly/testing steps, safety and improvements.`
     :`${common} Mode: ${str(body.mode||"own",20)} (own=only owned parts, few=allow a few missing, dream=big new inventions). Duration: ${str(body.duration||"any",40)}. Generate at least 5 diverse, creative, realistic projects across smart home, robotics, IoT, automation, environment, agriculture, security, wearable, assistive tech, education and creative inventions. Prioritise owned components; avoid basic LED-blink projects. Vary difficulty colours: Beginner, Intermediate, Advanced.`;
-  let last;
-  for(let i=0;i<2;i++){
-    try{
-      const shape=' Return ONLY JSON: {"projects":[{"title":"","pitch":"","what":"","why":"","difficulty":"Beginner|Intermediate|Advanced","time":"","required":[],"owned":[],"missing":[],"compatibility":"","alternatives":"","learning":[],"feasibility":"","next_steps":[],"wiring":[{"from":"","to":"","note":""}],"code":"Arduino sketch string","safety":[]}]}';
-      const d=await orFetch(env,"/responses",{model,
-        input:prompt+shape+(i?"\nPrevious output was invalid. Return valid JSON only.":"")});
-      const out=parseJSON(extractText(d));
-      if(!Array.isArray(out.projects)||!out.projects.length)throw new Error("No projects in AI output. Please retry.");
-      return {model,projects:out.projects.slice(0,8).map(cleanProject)};
-    }catch(e){last=e;if(!/invalid|No projects/i.test(e.message))throw e}
-  }
-  throw last;
+  const shape=' Return ONLY JSON: {"projects":[{"title":"","pitch":"","what":"","why":"","difficulty":"Beginner|Intermediate|Advanced","time":"","required":[],"owned":[],"missing":[],"compatibility":"","alternatives":"","learning":[],"feasibility":"","next_steps":[],"wiring":[{"from":"","to":"","note":""}],"code":"Arduino sketch string","safety":[]}]}';
+  const models=await candidates(env,false);
+  const res=await orFallback(env,models,{input:prompt+shape,max_output_tokens:6000},75000,
+    d=>{const o=parseJSON(extractText(d));
+      if(!Array.isArray(o.projects)||!o.projects.length)throw new AIError("no projects","bad_output",502);return o});
+  return {model:res.model,attempts:res.attempts,models_tried:res.models_tried,
+    projects:res.out.projects.slice(0,8).map(cleanProject)};
 }
 export default{async fetch(req,env){
   const url=new URL(req.url);
@@ -151,7 +200,10 @@ export default{async fetch(req,env){
       if(url.pathname==="/api/projects")return json(await generate(env,body,"projects"));
       if(url.pathname==="/api/idea")return json(await generate(env,body,"idea"));
       return json({error:"Unknown endpoint"},404);
-    }catch(e){return json({error:e.message,retry:true},502)}
+    }catch(e){
+      if(e instanceof AIError)return json({error:e.message,code:e.code,retry:e.code==="ai_busy",
+        retry_after_seconds:e.retryAfter||undefined},e.status===503?503:e.status===401?502:502);
+      return json({error:"Something went wrong. Please try again shortly.",retry:true},502)}
   }
   return env.ASSETS.fetch(req);
 }};
