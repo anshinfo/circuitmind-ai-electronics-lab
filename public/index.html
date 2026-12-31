@@ -1,4 +1,4 @@
-<!doctype html><!-- CircuitMind 2026-12-31-freshstart-v2 --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
+<!doctype html><!-- CircuitMind 2026-12-31-emptykit-ui --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
 <title>CircuitMind — Snap your components. Invent something amazing!</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <meta name="description" content="AI identifies your electronics, builds your inventory, and invents projects from what you own.">
@@ -170,6 +170,25 @@ svg .complab{font-size:15px;font-weight:800;fill:#23204a}
 svg .wire-num{font-size:13px;font-weight:800;fill:#23204a}
 .codecheck{border-radius:16px;padding:11px 14px;font-weight:700;line-height:1.5;margin:8px 0}.codecheck.ok{background:#e6fbf3;border:3px solid #06d6a0}.codecheck.bad{background:#fff1f2;border:3px solid #ff8fa3}.codecheck ul{margin:6px 0 0;padding-left:20px}
 @media(max-width:720px){.bp-legend{margin-left:0}.bp-tools button{flex:1;padding:9px 6px;font-size:14px}}
+/* ===== Empty component kit ===== */
+.empty-kit{grid-column:1/-1;text-align:center;padding:42px 28px 38px;border-radius:32px;
+ background:radial-gradient(420px 220px at 15% 0,#ffe3ec 0,transparent 65%),radial-gradient(420px 240px at 88% 8%,#d9f6ff 0,transparent 65%),linear-gradient(150deg,#ffffff,#f3efff);
+ border:3px dashed #d8c8ff;box-shadow:0 18px 38px rgba(123,92,255,.14)}
+.empty-kit:hover{transform:none}
+.empty-art{width:118px;height:118px;margin:0 auto 18px;border-radius:36px;display:grid;place-items:center;
+ font-size:58px;background:linear-gradient(145deg,#fff,#eef4ff);border:3px solid #fff;
+ box-shadow:0 16px 32px rgba(74,58,255,.18),inset 0 -10px 0 rgba(123,92,255,.08);animation:bob 3s ease-in-out infinite}
+.empty-kit h3{font-size:clamp(26px,4vw,34px);line-height:1.15;letter-spacing:-.6px;margin:0 0 10px}
+.empty-kit p{max-width:520px;margin:0 auto;color:var(--mut);font-size:16.5px;line-height:1.6}
+.empty-cta{display:inline-flex;align-items:center;justify-content:center;gap:8px;margin-top:24px;
+ min-height:56px;padding:16px 30px;text-decoration:none}
+.empty-note{display:block;margin-top:14px;color:var(--mut);font-size:13.5px;font-weight:700}
+@media(max-width:720px){
+ .empty-kit{padding:34px 20px 30px;border-radius:28px}
+ .empty-art{width:104px;height:104px;font-size:52px;border-radius:32px}
+ .empty-kit h3{font-size:27px}.empty-kit p{font-size:16px}
+ .empty-cta{display:flex;width:100%;margin-top:22px}
+}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 </style></head><body>
 <nav><div class="nav"><div class="logo"><i>⚡</i>Circuit<span>Mind</span></div><div>
@@ -249,7 +268,7 @@ try{if(localStorage.getItem("circuitmind_data_version")!=="2"){
 let inv=JSON.parse(localStorage.getItem("cm_inv")||"[]"), saved=JSON.parse(localStorage.getItem("cm_saved")||"[]"), imgs=JSON.parse(sessionStorage.getItem("cm_imgs")||"[]"), pending=[];
 function toast(m){$("toast").textContent=m;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",4200)}
 function saveInv(){localStorage.setItem("cm_inv",JSON.stringify(inv));renderInv()}
-const APP_VERSION="2026-12-31-freshstart-v2";
+const APP_VERSION="2026-12-31-emptykit-ui";
 // Strong cache-bust: kill any old service worker + caches (inventory in
 // localStorage is NOT touched), and if the server has a newer build than
 // this page, reload once so a refresh always shows the latest version.
@@ -396,10 +415,11 @@ $("addBtn").onclick=()=>{if(!$("mName").value.trim())return toast("Enter a compo
 $("q").oninput=renderInv;$("catF").onchange=renderInv;
 function renderInv(){const q=($("q").value||"").toLowerCase(),cf=$("catF").value;
  $("stats").innerHTML=`<div class="stat"><b>${inv.reduce((a,c)=>a+c.quantity,0)}</b>components</div><div class="stat"><b>${new Set(inv.map(c=>c.category)).size}</b>categories</div><div class="stat"><b>${TEMPLATES.filter(t=>match(t).missing.length===0).length}</b>templates buildable now</div>`;
- $("invGrid").innerHTML=inv.map((c,i)=>({c,i})).filter(({c})=>(!cf||c.category===cf)&&c.name.toLowerCase().includes(q)).map(({c,i})=>`
+ const shown=inv.map((c,i)=>({c,i})).filter(({c})=>(!cf||c.category===cf)&&c.name.toLowerCase().includes(q));
+ $("invGrid").innerHTML=shown.map(({c,i})=>`
  <div class="card"><span class="tag">${CATL[c.category]||c.category}</span>${c.demo?'<span class="tag miss">demo</span>':""}
  <h3>${esc(c.name)}</h3><div class="row"><div><label>Qty</label><input type="number" min="0" value="${c.quantity}" onchange="inv[${i}].quantity=+this.value;saveInv()"></div>
- <div><button class="btn2" onclick="inv.splice(${i},1);saveInv()">Remove</button></div></div></div>`).join("")||'<div class="card" style="text-align:center;padding:28px"><h3>Your component kit is empty!</h3><p class="mut">Upload a photo of your electronics to discover what you can build.</p><p><a class="btn" href="#scan">+ Scan My Components</a></p></div>'}
+ <div><button class="btn2" onclick="inv.splice(${i},1);saveInv()">Remove</button></div></div></div>`).join("")||(inv.length?'<div class="card empty-kit"><div class="empty-art" aria-hidden="true">🔎</div><h3>No components match</h3><p>Try a different search or category.</p></div>':'<div class="card empty-kit"><div class="empty-art" aria-hidden="true">🧰</div><h3>Your component kit is empty!</h3><p>Upload a photo of your electronics to discover what you can build.</p><a class="btn empty-cta" href="#scan">📸 + Scan My Components</a><span class="empty-note">AI will identify your boards, sensors and motors.</span></div>')}
 // Deterministic owned/missing matching — mirrored from src/worker.js.
 // Resistor values matter: generic/assorted stock counts, wrong value doesn't.
 const MATCH_STOP = new Set(["module","board","component","components","assortment","assorted","various","pack","set","kit","the","a","an","for","with","and"]);
