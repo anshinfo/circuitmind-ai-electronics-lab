@@ -7,6 +7,9 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite"; // free tier, text + image input
 // One same-provider fallback if the configured model is rate-limited/down.
 // Both are free-tier, vision-capable Gemini models. Never a paid model.
 const FALLBACK_MODEL = "gemini-4-hydrogen";
+// Bump on every deploy-visible change; surfaced in /api/health + asset headers
+// so a refresh can be verified to load the new build (no stale cache).
+const APP_VERSION = "2026-12-31-diagram-cachefix";
 
 const hits = new Map();
 function rate(ip, limit) {
@@ -363,7 +366,21 @@ async function healthTest(env, withImage) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
+    if (!url.pathname.startsWith("/api/")) {
+      // Cache-bust: never let browser/CDN serve a stale page after deploy.
+      // Strip conditional headers so ASSETS cannot answer 304, then force
+      // no-store on the response — every refresh loads the newest build.
+      const headers = new Headers(req.headers);
+      for (const h of ["if-none-match", "if-modified-since", "if-match", "if-unmodified-since"]) headers.delete(h);
+      const res = await env.ASSETS.fetch(new Request(req, { headers }));
+      const out = new Headers(res.headers);
+      out.set("cache-control", "no-store, no-cache, must-revalidate, max-age=0");
+      out.set("pragma", "no-cache");
+      out.set("expires", "0");
+      out.set("x-circuitmind-version", APP_VERSION);
+      out.delete("etag"); out.delete("last-modified");
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
+    }
     const origin = req.headers.get("origin");
     if (origin) {
       try { if (new URL(origin).host !== url.host) return json({ error: "Cross-origin API calls are not allowed", code: "invalid_request" }, 403) }
@@ -383,7 +400,7 @@ export default {
         return json(await healthTest(env, test === "image"));
       }
       return json({
-        ok: true, provider: "gemini", key_configured: !!env.GEMINI_API_KEY,
+        ok: true, version: APP_VERSION, provider: "gemini", key_configured: !!env.GEMINI_API_KEY,
         ai_configured: !!env.GEMINI_API_KEY, model,
         mode: env.GEMINI_API_KEY ? "live" : "demo",
         note: "Add ?test=1 for a real Gemini text call, ?test=image for an image call, ?models=1 to list generateContent models."
