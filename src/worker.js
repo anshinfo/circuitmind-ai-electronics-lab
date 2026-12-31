@@ -9,7 +9,7 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite"; // free tier, text + image input
 const FALLBACK_MODEL = "gemini-4-hydrogen";
 // Bump on every deploy-visible change; surfaced in /api/health + asset headers
 // so a refresh can be verified to load the new build (no stale cache).
-const APP_VERSION = "2026-12-31-freshstart-v2";
+const APP_VERSION = "2026-12-31-emptykit-ui";
 
 const hits = new Map();
 function rate(ip, limit) {
