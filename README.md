@@ -102,7 +102,19 @@ npx wrangler dev
   uncertain identifications.
 - Blueprint wiring is *proposed* and must be reviewed; it is not an electrical
   simulation.
-- AI Arduino code is unverified until tested on physical hardware.
+- AI Arduino code passes a deterministic server check before it is shown
+  (setup/loop present, brackets balanced/not truncated, no markdown fences
+  or placeholders, and code pins exactly match the wiring table's board
+  pins); a failing sketch is rejected and the fallback model retries.
+  The workspace shows the check result and a "Check code" button re-validates
+  edited code. Still unverified until tested on physical hardware.
+- Diagram zoom is gentle (12% button steps, max 200%, zooms around the
+  centre/pinch point, pan clamped) so it never jumps off-screen.
+- Refresh always loads the newest build: assets are served no-store
+  (browser + CDN), `/sw.js` is a kill-switch service worker that clears
+  caches and unregisters, the page unregisters old service workers, clears
+  Cache Storage (localStorage inventory is kept), reloads from bfcache, and
+  auto-reloads once if `/api/health` reports a newer version than the page.
 - Owned/missing is computed deterministically from your inventory (resistor
   values included: generic/assorted resistor stock counts, a specific wrong
   value does not) — never taken from the AI's own claim.
