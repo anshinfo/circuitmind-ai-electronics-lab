@@ -1,4 +1,4 @@
-<!doctype html><!-- CircuitMind 2026-12-31-codecheck-zoomfix --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
+<!doctype html><!-- CircuitMind 2026-12-31-freshstart-v2 --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
 <title>CircuitMind — Snap your components. Invent something amazing!</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <meta name="description" content="AI identifies your electronics, builds your inventory, and invents projects from what you own.">
@@ -239,10 +239,17 @@ svg .wire-num{font-size:13px;font-weight:800;fill:#23204a}
 const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const CATS=["microcontroller","sensor","motor","display","led","passive","communication","power","robotics","accessory"];
 const CATL={microcontroller:"Microcontrollers",sensor:"Sensors",motor:"Motors & actuators",display:"Displays",led:"LEDs",passive:"Passive components",communication:"Communication modules",power:"Power components",robotics:"Robotics",accessory:"Accessories"};
+// One-time fresh-start migration (v2): remove ALL pre-v2 CircuitMind data
+// (old/demo inventory, saved projects, uploaded images) exactly once.
+// New data saved after this is preserved across refreshes.
+try{if(localStorage.getItem("circuitmind_data_version")!=="2"){
+ for(const k of Object.keys(localStorage))if(k.startsWith("cm_"))localStorage.removeItem(k);
+ for(const k of Object.keys(sessionStorage))if(k.startsWith("cm_"))sessionStorage.removeItem(k);
+ localStorage.setItem("circuitmind_data_version","2")}}catch(e){}
 let inv=JSON.parse(localStorage.getItem("cm_inv")||"[]"), saved=JSON.parse(localStorage.getItem("cm_saved")||"[]"), imgs=JSON.parse(sessionStorage.getItem("cm_imgs")||"[]"), pending=[];
 function toast(m){$("toast").textContent=m;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",4200)}
 function saveInv(){localStorage.setItem("cm_inv",JSON.stringify(inv));renderInv()}
-const APP_VERSION="2026-12-31-codecheck-zoomfix";
+const APP_VERSION="2026-12-31-freshstart-v2";
 // Strong cache-bust: kill any old service worker + caches (inventory in
 // localStorage is NOT touched), and if the server has a newer build than
 // this page, reload once so a refresh always shows the latest version.
@@ -392,7 +399,7 @@ function renderInv(){const q=($("q").value||"").toLowerCase(),cf=$("catF").value
  $("invGrid").innerHTML=inv.map((c,i)=>({c,i})).filter(({c})=>(!cf||c.category===cf)&&c.name.toLowerCase().includes(q)).map(({c,i})=>`
  <div class="card"><span class="tag">${CATL[c.category]||c.category}</span>${c.demo?'<span class="tag miss">demo</span>':""}
  <h3>${esc(c.name)}</h3><div class="row"><div><label>Qty</label><input type="number" min="0" value="${c.quantity}" onchange="inv[${i}].quantity=+this.value;saveInv()"></div>
- <div><button class="btn2" onclick="inv.splice(${i},1);saveInv()">Remove</button></div></div></div>`).join("")||'<p class="mut">Inventory is empty — scan a photo, load the demo, or add components manually.</p>'}
+ <div><button class="btn2" onclick="inv.splice(${i},1);saveInv()">Remove</button></div></div></div>`).join("")||'<div class="card" style="text-align:center;padding:28px"><h3>Your component kit is empty!</h3><p class="mut">Upload a photo of your electronics to discover what you can build.</p><p><a class="btn" href="#scan">+ Scan My Components</a></p></div>'}
 // Deterministic owned/missing matching — mirrored from src/worker.js.
 // Resistor values matter: generic/assorted stock counts, wrong value doesn't.
 const MATCH_STOP = new Set(["module","board","component","components","assortment","assorted","various","pack","set","kit","the","a","an","for","with","and"]);
