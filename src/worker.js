@@ -9,7 +9,7 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite"; // free tier, text + image input
 const FALLBACK_MODEL = "gemini-4-hydrogen";
 // Bump on every deploy-visible change; surfaced in /api/health + asset headers
 // so a refresh can be verified to load the new build (no stale cache).
-const APP_VERSION = "2026-12-31-diagram-cachefix";
+const APP_VERSION = "2026-12-31-codecheck-zoomfix";
 
 const hits = new Map();
 function rate(ip, limit) {
@@ -268,7 +268,86 @@ function cleanConnections(p) {
     note: str(c.note, 160)
   })).filter(c => c.from_component && c.to_component);
 }
+
+// ---- Arduino code validation (deterministic; AI output is never trusted) ----
+// Clean the common ways AI code arrives broken: markdown fences around the
+// sketch, literal \n escapes instead of real newlines, trailing prose.
+function normalizeCode(raw) {
+  let c = String(raw || "").replace(/\r\n?/g, "\n").trim();
+  const fence = c.match(/```(?:cpp|c\+\+|arduino|ino)?\s*\n([\s\S]*?)(?:```|$)/i);
+  if (fence) c = fence[1].trim();
+  if ((c.match(/\n/g) || []).length < 3 && /\\n/.test(c))
+    c = c.replace(/\\n/g, "\n").replace(/\\t/g, "  ").replace(/\\"/g, '"');
+  return c.slice(0, 12000).trim();
+}
+function stripCommentsStrings(c) {
+  return c.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/.*$/gm, " ")
+          .replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/'(?:\\.|[^'\\])'/g, "''");
+}
+const normPin = v => {
+  const t = String(v || "").trim().toUpperCase().replace(/\s+/g, "");
+  let m = t.match(/^D(\d{1,2})$/); if (m) return m[1];
+  m = t.match(/^GPIO(\d{1,2})$/); if (m) return m[1];
+  m = t.match(/^A(\d)$/); if (m) return "A" + m[1];
+  m = t.match(/^(\d{1,2})$/); if (m) return m[1];
+  return null;
+};
+// Board signal pins named in connections[] (D7/A0/GPIO7), power pins excluded.
+function boardPins(connections) {
+  const pins = new Set();
+  for (const c of connections || [])
+    for (const [comp, pin] of [[c.from_component, c.from_pin], [c.to_component, c.to_pin]]) {
+      const n = normPin(pin);
+      if (n && /arduino|esp32|esp8266|uno|nano|mega|nodemcu|board/i.test(comp || "")) pins.add(n);
+    }
+  return pins;
+}
+// Pins the sketch actually drives/reads, resolving named constants.
+function codePins(code) {
+  const clean = stripCommentsStrings(code), consts = {}, used = new Set();
+  for (const m of clean.matchAll(/(?:const\s+)?(?:int|byte|uint8_t|long)\s+([A-Za-z_]\w*)\s*=\s*(A\d|D\d{1,2}|GPIO\s?\d{1,2}|\d{1,2})\s*;/gi)) {
+    const n = normPin(m[2]); if (n && /pin/i.test(m[1])) consts[m[1]] = n;
+  }
+  for (const m of clean.matchAll(/#define\s+([A-Za-z_]\w*)\s+(A\d|D\d{1,2}|\d{1,2})\b/gi)) {
+    const n = normPin(m[2]); if (n && /pin/i.test(m[1])) consts[m[1]] = n;
+  }
+  const fns = "pinMode|digitalWrite|digitalRead|analogRead|analogWrite|tone|noTone|pulseIn|attach";
+  for (const m of clean.matchAll(new RegExp("\\b(?:" + fns + ")\\s*\\(\\s*([A-Za-z_]\\w*|A\\d|D\\d{1,2}|\\d{1,2})", "g"))) {
+    const n = consts[m[1]] || normPin(m[1]); if (n) used.add(n);
+  }
+  // Named pin constants count as referenced even via a library object call.
+  for (const [name, n] of Object.entries(consts))
+    if (new RegExp("\\b" + name + "\\b").test(clean.replace(new RegExp(name + "\\s*=[^;]+;"), ""))) used.add(n);
+  return used;
+}
+function validateArduinoCode(rawCode, connections) {
+  const code = normalizeCode(rawCode), issues = [], warnings = [];
+  if (!code) issues.push("No Arduino code was generated.");
+  if (/```/.test(code)) issues.push("Code contains markdown fences — remove them before uploading.");
+  if (/\bTODO\b|placeholder|your code here|add your/i.test(code))
+    issues.push("Code is a placeholder, not a complete sketch.");
+  if (!/\bvoid\s+setup\s*\(/.test(code)) issues.push("Missing void setup().");
+  if (!/\bvoid\s+loop\s*\(/.test(code)) issues.push("Missing void loop().");
+  const clean = stripCommentsStrings(code);
+  for (const [open, close, label] of [["{","}","braces"],["(",")","parentheses"],["[","]","brackets"]]) {
+    const a = clean.split(open).length - 1, b = clean.split(close).length - 1;
+    if (a !== b) issues.push("Unbalanced " + label + " (" + a + " open / " + b + " close) — code may be truncated.");
+  }
+  const want = boardPins(connections), used = codePins(code);
+  // Pin agreement is the core promise: diagram/table/code must match.
+  for (const n of used) if (want.size && !want.has(n))
+    issues.push("Code uses pin " + n + " but the wiring table does not connect it.");
+  for (const n of want) if (!used.has(n))
+    issues.push("Wiring connects pin " + n + " but the code never uses it.");
+  if (!/Serial\.begin\s*\(/.test(code)) warnings.push("No Serial.begin() — debugging output will not work.");
+  const libs = [...code.matchAll(/#include\s*[<"]([^>"]+)[>"]/g)].map(m => m[1]);
+  return { code, ok: issues.length === 0, issues, warnings,
+           pins_used: [...used], board_pins: [...want], libraries: libs };
+}
+
 function cleanProject(p, inventoryNames = []) {
+  const conns = cleanConnections(p);
+  const check = validateArduinoCode(p.code, conns);
   return {
     title: str(p.title || "Untitled invention", 100), pitch: str(p.pitch, 220),
     what: str(p.what, 350), why: str(p.why, 250),
@@ -280,11 +359,14 @@ function cleanProject(p, inventoryNames = []) {
     feasibility: str(p.feasibility, 150), next_steps: strArr(p.next_steps, 5),
     // connections[] is the SINGLE SOURCE OF TRUTH: diagram, wiring table and
     // code pin check all derive from it. Legacy wiring[] is converted.
-    connections: cleanConnections(p),
-    wiring: cleanConnections(p).map(c => ({
+    connections: conns,
+    wiring: conns.map(c => ({
       from: c.from_component + " " + c.from_pin,
       to: c.to_component + " " + c.to_pin, note: c.note })),
-    code: str(p.code, 8000), safety: strArr(p.safety, 4)
+    code: check.code, code_check: { ok: check.ok, issues: check.issues,
+      warnings: check.warnings, pins_used: check.pins_used,
+      board_pins: check.board_pins, libraries: check.libraries },
+    safety: strArr(p.safety, 4)
   };
 }
 // Fill owned/missing from the real inventory (resistor values included).
@@ -305,7 +387,7 @@ async function generate(env, body, kind) {
   })).filter(c => c.name));
   const common = `You are an electronics engineer/inventor explaining simply for students. Inventory JSON: ${inv}. Skill: ${str(body.skill || "Beginner", 30)}. Use exact inventory names in "required" for parts the user owns; name any other essential part in "required" too (the server computes owned/missing — do not output them). For resistors always state the value (e.g. "220 ohm resistor"). Never claim buildable if essential parts are missing. Low-voltage DC only, never mains. Arduino code is unverified until tested; wiring is proposed and must be reviewed.
 ACCURACY: connections[] is the single source for diagram, wiring table AND code. List EVERY wire (VCC, GND, signals; max 14) with exact component + pin names (e.g. Arduino Uno D7/A0/5V/GND; sensor VCC/GND/OUT). Code must define pin constants matching connections[] and use no other pins. Check 3.3V/5V compatibility, common ground, current (never power motors/pumps/servos/relay coils from GPIO — driver/relay module + suitable supply), I2C/pull-ups. If a pinout is uncertain, say so in compatibility instead of guessing.
-BE CONCISE (speed matters): pitch/what/why/compatibility = 1 short sentence each; learning max 3 items; next_steps max 4 short steps; safety max 3; code under 35 lines with brief comments.`;
+BE CONCISE (speed matters): pitch/what/why/compatibility = 1 short sentence each; learning max 3 items; next_steps max 4 short steps; safety max 3; code 25-45 lines with brief comments, complete and compilable: no markdown fences, no TODO/placeholder, define a named const for EVERY D/A/GPIO pin in connections[] and use exactly those pins (no others), pinMode every digital pin, include needed libraries, Serial.begin(9600).`;
   const prompt = kind === "idea"
     ? `${common} User idea: "${str(body.idea, 500)}". Design ONE practical build using owned parts where possible.`
     : `${common} Mode: ${str(body.mode || "own", 20)} (own=only owned parts, few=allow a few missing, dream=big new inventions). Duration: ${str(body.duration || "any", 40)}. Generate exactly 3 diverse, creative, realistic projects (vary: smart home, robotics, IoT, automation, environment, agriculture, security, wearable, assistive, education). Prioritise owned components; avoid basic LED-blink. Vary difficulty.`;
@@ -314,9 +396,17 @@ BE CONCISE (speed matters): pitch/what/why/compatibility = 1 short sentence each
     parseInt(env.AI_BUDGET_MS) || 75000)); // overall cap, both models
   const res = await callGemini(env, {
     prompt: prompt + shape,
-    maxTokens: kind === "idea" ? 3072 : 4096, // 3 concise projects fit easily
+    maxTokens: kind === "idea" ? 4096 : 6144, // room for complete sketches, still bounded
     timeoutMs: 50000, budgetMs,
-    validate: o => { if (!Array.isArray(o.projects) || !o.projects.length) throw new AIError("Gemini JSON had no projects. Please retry.", "bad_output", 502); return o }
+    validate: o => { if (!Array.isArray(o.projects) || !o.projects.length) throw new AIError("Gemini JSON had no projects. Please retry.", "bad_output", 502);
+      // Never ship broken Arduino code: if a sketch fails the deterministic
+      // check (missing setup/loop, unbalanced/truncated, pin mismatch with
+      // its own wiring), treat it as bad output so the fallback model retries.
+      for (const p of o.projects.slice(0, 3)) {
+        const chk = validateArduinoCode(p.code, cleanConnections(p));
+        if (!chk.ok) throw new AIError("Gemini code failed validation (" + chk.issues[0] + "). Please retry.", "bad_output", 502);
+      }
+      return o }
   });
   return {
     provider: res.provider, model: res.model, attempts: res.attempts, models_tried: res.models_tried,
@@ -366,6 +456,19 @@ async function healthTest(env, withImage) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === "/sw.js") {
+      // Kill-switch service worker: clears every cache and unregisters
+      // itself, so no stale page can survive a refresh after a deploy.
+      return new Response(
+        "self.addEventListener('install',e=>self.skipWaiting());" +
+        "self.addEventListener('activate',e=>e.waitUntil((async()=>{" +
+        "for(const k of await caches.keys())await caches.delete(k);" +
+        "await self.registration.unregister();" +
+        "for(const c of await self.clients.matchAll())c.navigate(c.url);})()));",
+        { headers: { "content-type": "application/javascript",
+            "cache-control": "no-store, no-cache, must-revalidate, max-age=0",
+            "service-worker-allowed": "/" } });
+    }
     if (!url.pathname.startsWith("/api/")) {
       // Cache-bust: never let browser/CDN serve a stale page after deploy.
       // Strip conditional headers so ASSETS cannot answer 304, then force
@@ -378,6 +481,9 @@ export default {
       out.set("pragma", "no-cache");
       out.set("expires", "0");
       out.set("x-circuitmind-version", APP_VERSION);
+      out.set("cdn-cache-control", "no-store");
+      out.set("cloudflare-cdn-cache-control", "no-store");
+      out.set("surrogate-control", "no-store");
       out.delete("etag"); out.delete("last-modified");
       return new Response(res.body, { status: res.status, statusText: res.statusText, headers: out });
     }
