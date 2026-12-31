@@ -1,4 +1,4 @@
-<!doctype html><!-- CircuitMind 2026-12-31-mobilefix --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
+<!doctype html><!-- CircuitMind 2027-01-01-blobfix --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
 <title>CircuitMind — Snap your components. Invent something amazing!</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <meta name="description" content="AI identifies your electronics, builds your inventory, and invents projects from what you own.">
@@ -99,7 +99,7 @@ svg text{fill:#fff;font-size:12px;font-weight:700}
 .warn{background:#fff7db;border:3px solid #ffe08a;border-radius:22px;padding:16px;color:#7a5b00;font-size:14.5px;margin:12px 0}
 footer{color:var(--mut);text-align:center;padding:44px 20px;font-size:14px}
 .mobilebar{display:none}
-@media(max-width:720px){.nav a{display:none}.mobilebar{display:flex;position:fixed;left:12px;right:12px;bottom:12px;z-index:40;
+@media(max-width:720px){.nav a{display:none}.mobilebar{display:flex;position:fixed;top:auto;left:12px;right:12px;bottom:12px;height:auto;max-height:76px;margin:0;max-width:none;z-index:40;
  background:rgba(255,255,255,.95);border-radius:999px;box-shadow:0 16px 36px rgba(35,32,74,.25);padding:8px;justify-content:space-around}
  .mobilebar a{text-decoration:none;font-size:12px;font-weight:800;color:var(--ink);text-align:center;padding:6px 8px;border-radius:999px}
  .mobilebar a:active{background:#f1eaff}body{padding-bottom:76px}}
@@ -137,7 +137,7 @@ img,svg,canvas{max-width:100%}
  dialog{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;padding:18px 16px 96px}
  .wiretable{font-size:13px}.wiretable th,.wiretable td{padding:8px 6px}
  pre,textarea#code{font-size:12.5px}
- .mobilebar{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));padding:6px}
+ .mobilebar{top:auto;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom));height:auto;max-height:76px;margin:0;max-width:none;padding:6px}
  .mobilebar a{flex:1;padding:8px 2px;font-size:11px;min-height:48px}
  body{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
  #toast{bottom:calc(92px + env(safe-area-inset-bottom));text-align:center}
@@ -201,6 +201,8 @@ a.btn,a.btn2{display:inline-flex;align-items:center;justify-content:center;text-
 dialog.fallback-open{display:block;position:fixed;inset:0;z-index:80;margin:0}
 @media(max-width:720px){.photo-actions label{flex:1}.hero .btn,.hero .btn2{display:flex;width:100%}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+/* Bottom bar must never inherit sticky top nav positioning (giant pill bug) */
+nav.mobilebar{top:auto!important;height:auto!important;max-height:76px;margin:0;max-width:none}
 </style></head><body>
 <nav><div class="nav"><div class="logo"><i>⚡</i>Circuit<span>Mind</span></div><div>
 <a href="#scan">Scan</a><a href="#inventory">Inventory</a><a href="#discover">Discover</a><a href="#idea">Invent</a><a href="#templates">Ideas</a>
@@ -289,7 +291,7 @@ let inv=store.get("cm_inv",[]), saved=store.get("cm_saved",[]), imgs=store.sget(
 if(!Array.isArray(inv))inv=[];if(!Array.isArray(saved))saved=[];if(!Array.isArray(imgs))imgs=[];
 function toast(m){$("toast").textContent=m;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",4200)}
 function saveInv(){store.set("cm_inv",inv);renderInv()}
-const APP_VERSION="2026-12-31-mobilefix";
+const APP_VERSION="2027-01-01-blobfix";
 // Strong cache-bust: kill any old service worker + caches (inventory in
 // localStorage is NOT touched), and if the server has a newer build than
 // this page, reload once so a refresh always shows the latest version.
