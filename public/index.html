@@ -1,4 +1,4 @@
-<!doctype html><!-- CircuitMind 2026-12-31-emptykit-ui --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
+<!doctype html><!-- CircuitMind 2026-12-31-mobilefix --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
 <title>CircuitMind — Snap your components. Invent something amazing!</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <meta name="description" content="AI identifies your electronics, builds your inventory, and invents projects from what you own.">
@@ -189,6 +189,17 @@ svg .wire-num{font-size:13px;font-weight:800;fill:#23204a}
  .empty-kit h3{font-size:27px}.empty-kit p{font-size:16px}
  .empty-cta{display:flex;width:100%;margin-top:22px}
 }
+.stage-fallback{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:#fff;padding:24px}
+.stage-fallback .big{font-size:74px;line-height:1;filter:drop-shadow(0 14px 22px rgba(0,0,0,.3))}
+.stage-fallback p{font-weight:800;margin:10px 0 0}
+#stage canvas{position:relative;z-index:1}.stage-tag,.stage-hint{z-index:2}
+a.btn,a.btn2{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.photo-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px}
+.photo-actions label{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:13px 20px;border-radius:999px;font-weight:800;cursor:pointer}
+.photo-actions .cam{background:linear-gradient(92deg,var(--coral),#ff8e53);color:#fff;box-shadow:0 6px 0 #e04e4e}
+.photo-actions .gal{background:#fff;color:var(--ink);border:3px solid var(--line);box-shadow:0 5px 0 var(--line)}
+dialog.fallback-open{display:block;position:fixed;inset:0;z-index:80;margin:0}
+@media(max-width:720px){.photo-actions label{flex:1}.hero .btn,.hero .btn2{display:flex;width:100%}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 </style></head><body>
 <nav><div class="nav"><div class="logo"><i>⚡</i>Circuit<span>Mind</span></div><div>
@@ -199,9 +210,9 @@ svg .wire-num{font-size:13px;font-weight:800;fill:#23204a}
 <span class="pill">🤖 AI electronics lab for curious minds</span>
 <h1>Snap your components.<br><span class="grad">Invent something amazing!</span></h1>
 <p class="sub">Take a photo of your Arduino, sensors and motors. AI spots what you have, then dreams up fun things you can build — with wiring and code.</p>
-<p style="margin-top:26px"><a href="#scan"><button class="btn">📸 Scan My Components</button></a> <a href="#templates"><button class="btn2">💡 Explore Inventions</button></a></p>
+<p style="margin-top:26px"><a class="btn" href="#scan">📸 Scan My Components</a> <a class="btn2" href="#templates">💡 Explore Inventions</a></p>
 <p class="mut"><b>Your components. Your imagination. Your next invention.</b></p></div>
-<div id="stage" aria-label="Interactive 3D electronics scene"><span class="stage-hint">move your mouse / finger ✨</span><span class="stage-tag">🧩 Your desk is full of inventions</span></div>
+<div id="stage" aria-label="Interactive 3D electronics scene"><div class="stage-fallback" id="stageFallback"><div><div class="big">🤖⚡🧰</div><p>Arduino · Sensors · Motors · LEDs</p></div></div><span class="stage-hint">move your mouse / finger ✨</span><span class="stage-tag">🧩 Your desk is full of inventions</span></div>
 </header>
 <div class="steps" aria-label="How CircuitMind works">
 <div class="step"><b>1</b><span>📸 Upload</span><p>Photo of your electronics</p></div>
@@ -214,9 +225,14 @@ svg .wire-num{font-size:13px;font-weight:800;fill:#23204a}
 
 <section id="scan"><p class="kicker">Step 1 · Snap</p><h2>📸 What have you got?</h2><p class="mut">Spread your components out, take a clear photo, and drop it here.</p>
 <div id="demoWarn"></div>
-<div class="drop" id="drop"><span class="big">📸</span><br><b>Drop electronics photos here, or click to upload</b>
-<p class="mut">JPG, PNG or WEBP · up to 4 images · resized & compressed in your browser before sending</p>
-<input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden></div>
+<div class="drop" id="drop"><span class="big">📸</span><br><b>Take a photo of your electronics</b>
+<p class="mut">Up to 4 images · big phone photos are resized in your browser before sending</p>
+<div class="photo-actions">
+<label class="cam" for="camFile">📷 Take Photo</label>
+<label class="gal" for="file">🖼 Choose from Gallery</label>
+</div>
+<input type="file" id="camFile" accept="image/*" capture="environment" hidden>
+<input type="file" id="file" accept="image/*" multiple hidden></div>
 <div class="thumbs" id="thumbs"></div>
 <p><button class="btn" id="analyzeBtn">🤖 Ask AI to look</button> <button class="btn2" id="demoBtn">Try a demo kit</button></p>
 <div id="scanOut"></div></section>
@@ -261,14 +277,19 @@ const CATL={microcontroller:"Microcontrollers",sensor:"Sensors",motor:"Motors & 
 // One-time fresh-start migration (v2): remove ALL pre-v2 CircuitMind data
 // (old/demo inventory, saved projects, uploaded images) exactly once.
 // New data saved after this is preserved across refreshes.
+const store={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+ set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},
+ sget(k,d){try{const v=sessionStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+ sset(k,v){try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 try{if(localStorage.getItem("circuitmind_data_version")!=="2"){
  for(const k of Object.keys(localStorage))if(k.startsWith("cm_"))localStorage.removeItem(k);
  for(const k of Object.keys(sessionStorage))if(k.startsWith("cm_"))sessionStorage.removeItem(k);
  localStorage.setItem("circuitmind_data_version","2")}}catch(e){}
-let inv=JSON.parse(localStorage.getItem("cm_inv")||"[]"), saved=JSON.parse(localStorage.getItem("cm_saved")||"[]"), imgs=JSON.parse(sessionStorage.getItem("cm_imgs")||"[]"), pending=[];
+let inv=store.get("cm_inv",[]), saved=store.get("cm_saved",[]), imgs=store.sget("cm_imgs",[]), pending=[];
+if(!Array.isArray(inv))inv=[];if(!Array.isArray(saved))saved=[];if(!Array.isArray(imgs))imgs=[];
 function toast(m){$("toast").textContent=m;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",4200)}
-function saveInv(){localStorage.setItem("cm_inv",JSON.stringify(inv));renderInv()}
-const APP_VERSION="2026-12-31-emptykit-ui";
+function saveInv(){store.set("cm_inv",inv);renderInv()}
+const APP_VERSION="2026-12-31-mobilefix";
 // Strong cache-bust: kill any old service worker + caches (inventory in
 // localStorage is NOT touched), and if the server has a newer build than
 // this page, reload once so a refresh always shows the latest version.
@@ -277,8 +298,8 @@ if("serviceWorker" in navigator)navigator.serviceWorker.getRegistrations()
 if(window.caches)caches.keys().then(ks=>ks.forEach(k=>caches.delete(k))).catch(()=>{});
 addEventListener("pageshow",e=>{if(e.persisted)location.reload()});
 fetch("/api/health",{cache:"no-store"}).then(r=>r.json()).then(h=>{
- if(h.version&&h.version!==APP_VERSION&&sessionStorage.getItem("cm_reloaded")!==h.version){
-  sessionStorage.setItem("cm_reloaded",h.version);location.reload();return}
+ if(h.version&&h.version!==APP_VERSION&&store.sget("cm_reloaded","")!==h.version){
+  store.sset("cm_reloaded",h.version);location.reload();return}
  $("modePill").textContent=h.ai_configured?("● Live AI · "+h.model):"○ Demo mode — no API key";
  if(!h.ai_configured)$("demoWarn").innerHTML='<div class="warn"><b>Demo mode:</b> no AI API key is configured on the server, so real AI analysis is unavailable. Templates, inventory and the workspace work fully. Add <code>GEMINI_API_KEY</code> as a Cloudflare Worker secret to enable live AI — see README.</div>'})
  .catch(()=>{$("modePill").textContent="○ Static demo — no backend";$("demoWarn").innerHTML='<div class="warn"><b>Static demo:</b> this copy has no backend, so AI calls cannot run here (the API key must stay server-side). Deploy the included Cloudflare Worker for real AI. Templates & inventory work fully.</div>'});
@@ -363,18 +384,34 @@ void loop() {
  feasibility:"High with listed parts"});
 
 // ---- Upload ----
-const drop=$("drop"),file=$("file");
-drop.onclick=()=>file.click();
+const drop=$("drop"),file=$("file"),camFile=$("camFile");
 ["dragover","dragleave","drop"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.toggle("over",e==="dragover");if(e==="drop")addFiles(ev.dataTransfer.files)}));
-file.onchange=()=>addFiles(file.files);
+file.onchange=()=>{addFiles(file.files);file.value=""};
+camFile.onchange=()=>{addFiles(camFile.files);camFile.value=""};
 async function addFiles(list){for(const f of [...list]){if(imgs.length>=4)return toast("Max 4 images per analysis");
- if(!["image/jpeg","image/png","image/webp"].includes(f.type)){toast("Rejected "+f.name+": only JPG/PNG/WEBP");continue}
- if(f.size>12e6){toast("Rejected "+f.name+": over 12MB");continue}
- imgs.push(await compress(f));}renderThumbs()}
-function compress(f){return new Promise(res=>{const img=new Image();img.onload=()=>{const s=Math.min(1,1400/Math.max(img.width,img.height));
- const c=document.createElement("canvas");c.width=img.width*s;c.height=img.height*s;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
- res(c.toDataURL("image/jpeg",.82))};img.src=URL.createObjectURL(f)})}
-function renderThumbs(){try{sessionStorage.setItem("cm_imgs",JSON.stringify(imgs))}catch(e){} $("thumbs").innerHTML=imgs.map((u,i)=>`<div class="thumb"><img src="${u}"><button onclick="imgs.splice(${i},1);renderThumbs()">✕</button></div>`).join("")}
+ if(f.type&&!f.type.startsWith("image/")){toast("That file is not a photo — please pick an image");continue}
+ if(f.size>30e6){toast("Photo is over 30MB — please pick a smaller one");continue}
+ try{imgs.push(await compress(f));renderThumbs()}
+ catch(e){toast("Could not read that photo on this phone. Try JPG/PNG, or take a fresh photo with the camera button.")}}}
+async function compress(f){
+ const MAX=1280;
+ // createImageBitmap with resize avoids decoding a full 50MP phone photo into memory
+ if(window.createImageBitmap){try{
+   const bmp=await createImageBitmap(f);
+   const s=Math.min(1,MAX/Math.max(bmp.width,bmp.height));
+   const c=document.createElement("canvas");
+   c.width=Math.max(1,Math.round(bmp.width*s));c.height=Math.max(1,Math.round(bmp.height*s));
+   c.getContext("2d").drawImage(bmp,0,0,c.width,c.height);
+   if(bmp.close)bmp.close();
+   return c.toDataURL("image/jpeg",.82)}catch(e){/* fall through to Image */}}
+ return new Promise((res,rej)=>{const img=new Image();const url=URL.createObjectURL(f);
+  img.onload=()=>{try{const s=Math.min(1,MAX/Math.max(img.width,img.height));
+   const c=document.createElement("canvas");c.width=Math.max(1,Math.round(img.width*s));c.height=Math.max(1,Math.round(img.height*s));
+   c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(url);
+   res(c.toDataURL("image/jpeg",.82))}catch(e){URL.revokeObjectURL(url);rej(e)}};
+  img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("decode failed"))};
+  img.src=url})}
+function renderThumbs(){store.sset("cm_imgs",imgs); $("thumbs").innerHTML=imgs.map((u,i)=>`<div class="thumb"><img src="${u}"><button onclick="imgs.splice(${i},1);renderThumbs()">✕</button></div>`).join("")}
 renderThumbs();
 const inFlight={};
 async function api(path,body){
@@ -718,7 +755,7 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
  <td><b>${esc(c.from_component)}</b><br>${esc(c.from_pin)}</td><td><b>${esc(c.to_component)}</b><br>${esc(c.to_pin)}</td>
  <td class="mut">${esc(c.note||"")}</td></tr>`).join("")}</tbody></table></div>`;
  const pins=[...new Set(conns.flatMap(c=>[c.from_pin,c.to_pin]).filter(x=>/^(D\d+|A\d+|GPIO ?\d+|\d+)$/i.test(String(x).trim())))];
- $("ws").innerHTML=`<button class="btn2" style="float:right;width:auto" onclick="document.getElementById('ws').close()">✕ Close</button>
+ $("ws").innerHTML=`<button class="btn2" style="float:right;width:auto" onclick="closeWS()">✕ Close</button>
  <h2>${esc(p.title)}</h2><p class="mut">${esc(p.pitch||"")}</p>
  <h3>Overview</h3><p class="mut">${esc(p.what||"")} ${esc(p.why||"")}</p>
  <p><span class="tag">${esc(p.difficulty||"")}</span><span class="tag">${esc(p.time||"")}</span><span class="tag">Feasibility: ${esc(p.feasibility||"—")}</span></p>
@@ -731,7 +768,7 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
  <div id="codeCheck">${codeCheckHTML(checkArduinoCode(p.code,conns))}</div>
  <textarea id="code" rows="14" style="font-family:monospace">${esc(normalizeCode(p.code)||"// No code generated for this project yet.")}</textarea>
  <p><button class="btn2" onclick="checkCodeNow()">✓ Check code</button>
- <button class="btn2" onclick="navigator.clipboard.writeText(normalizeCode(document.getElementById('code').value));toast('Code copied')">Copy code</button>
+ <button class="btn2" onclick="copyCode()">Copy code</button>
  <button class="btn2" onclick="dl('${esc(p.title).replace(/[^a-z0-9]/gi,"_")}.ino',normalizeCode(document.getElementById('code').value))">Download .ino</button>
  <button class="btn2" onclick="openWS('${store}',${i})">Reset code</button></p>
  <h3>Assembly & Testing</h3><ol>${(p.next_steps&&p.next_steps.length?p.next_steps:["Wire with power disconnected","Upload code via USB","Open Serial Monitor at 9600 baud","Test each sensor one at a time","Only then connect motors/relays"]).map(x=>`<li class="mut">${esc(x)}</li>`).join("")}</ol>
@@ -739,7 +776,11 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
  <h3>Learning Outcomes</h3><p>${(p.learning||[]).map(x=>`<span class="tag">${esc(x)}</span>`).join("")}</p>
  <p><button class="btn" onclick="saveProj('${store}',${i})">Save project</button>
  <button class="btn2" onclick="dl('circuitmind-project.json',JSON.stringify(window._cur,null,2))">Download project JSON</button></p>`;
- window._cur={...p,connections:conns};$("ws").showModal();$("ws").scrollTop=0;
+ window._cur={...p,connections:conns};
+ const wsEl=$("ws");
+ try{if(wsEl.showModal&&!wsEl.open)wsEl.showModal();else throw 0}
+ catch(e){wsEl.setAttribute("open","");wsEl.classList.add("fallback-open");document.body.style.overflow="hidden"}
+ wsEl.scrollTop=0;
  let scale=1,tx=0,ty=0;const g=$("bpg"),bp=$("bp"),note=$("wireNote");
  window.checkCodeNow=()=>{const chk=checkArduinoCode($("code").value,conns);
   $("code").value=chk.code;$("codeCheck").innerHTML=codeCheckHTML(chk);
@@ -790,16 +831,23 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
   zoomAt(Math.min(1.05,Math.max(.95,Math.exp(-dy*.0012))),
     (e.clientX-r.left)*(920/r.width),(e.clientY-r.top)*(640/r.height))},{passive:false});
 };
+window.closeWS=()=>{const w=$("ws");try{if(w.close)w.close()}catch(e){}
+ w.removeAttribute("open");w.classList.remove("fallback-open");document.body.style.overflow=""};
+window.copyCode=async()=>{const t=normalizeCode($("code").value);
+ try{await navigator.clipboard.writeText(t);toast("Code copied")}
+ catch(e){const ta=$("code");ta.focus();ta.select();
+  try{document.execCommand("copy");toast("Code copied")}catch(_){toast("Select the code and copy manually")}}};
 window.dl=(name,text)=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/plain"}));a.download=name;a.click()};
-window.saveProj=(s,i)=>{const p=s==="tpl"?TEMPLATES[i]:s==="ai"?aiProjects[i]:ideaProjects[i];saved.push(p);localStorage.setItem("cm_saved",JSON.stringify(saved));toast("Project saved — survives refresh")};
+window.saveProj=(s,i)=>{const p=s==="tpl"?TEMPLATES[i]:s==="ai"?aiProjects[i]:ideaProjects[i];saved.push(p);store.set("cm_saved",saved);toast("Project saved — survives refresh")};
 renderInv();
 </script>
 
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
 <script type="module">
 const stage=document.getElementById('stage');
 try{
- const THREE=await import('three');
+ if(innerWidth<720||(navigator.connection&&navigator.connection.saveData)||matchMedia('(prefers-reduced-motion: reduce)').matches)throw new Error('light mode');
+ const THREE=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+ const fb=document.getElementById('stageFallback');if(fb)fb.style.display='none';
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
  renderer.setPixelRatio(Math.min(devicePixelRatio||1,innerWidth<720?1.5:2));
