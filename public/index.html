@@ -1,4 +1,4 @@
-<!doctype html><!-- CircuitMind 2026-12-31-diagram-cachefix --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
+<!doctype html><!-- CircuitMind 2026-12-31-codecheck-zoomfix --><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"><meta http-equiv="Pragma" content="no-cache"><meta http-equiv="Expires" content="0">
 <title>CircuitMind — Snap your components. Invent something amazing!</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
 <meta name="description" content="AI identifies your electronics, builds your inventory, and invents projects from what you own.">
@@ -168,6 +168,7 @@ svg .wire{cursor:pointer;transition:opacity .18s}
 svg .pinlab{font-size:12.5px;font-weight:800;fill:#23204a}
 svg .complab{font-size:15px;font-weight:800;fill:#23204a}
 svg .wire-num{font-size:13px;font-weight:800;fill:#23204a}
+.codecheck{border-radius:16px;padding:11px 14px;font-weight:700;line-height:1.5;margin:8px 0}.codecheck.ok{background:#e6fbf3;border:3px solid #06d6a0}.codecheck.bad{background:#fff1f2;border:3px solid #ff8fa3}.codecheck ul{margin:6px 0 0;padding-left:20px}
 @media(max-width:720px){.bp-legend{margin-left:0}.bp-tools button{flex:1;padding:9px 6px;font-size:14px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 </style></head><body>
@@ -241,7 +242,18 @@ const CATL={microcontroller:"Microcontrollers",sensor:"Sensors",motor:"Motors & 
 let inv=JSON.parse(localStorage.getItem("cm_inv")||"[]"), saved=JSON.parse(localStorage.getItem("cm_saved")||"[]"), imgs=JSON.parse(sessionStorage.getItem("cm_imgs")||"[]"), pending=[];
 function toast(m){$("toast").textContent=m;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",4200)}
 function saveInv(){localStorage.setItem("cm_inv",JSON.stringify(inv));renderInv()}
-fetch("/api/health").then(r=>r.json()).then(h=>{$("modePill").textContent=h.ai_configured?("● Live AI · "+h.model):"○ Demo mode — no API key";
+const APP_VERSION="2026-12-31-codecheck-zoomfix";
+// Strong cache-bust: kill any old service worker + caches (inventory in
+// localStorage is NOT touched), and if the server has a newer build than
+// this page, reload once so a refresh always shows the latest version.
+if("serviceWorker" in navigator)navigator.serviceWorker.getRegistrations()
+ .then(rs=>rs.forEach(r=>r.unregister())).catch(()=>{});
+if(window.caches)caches.keys().then(ks=>ks.forEach(k=>caches.delete(k))).catch(()=>{});
+addEventListener("pageshow",e=>{if(e.persisted)location.reload()});
+fetch("/api/health",{cache:"no-store"}).then(r=>r.json()).then(h=>{
+ if(h.version&&h.version!==APP_VERSION&&sessionStorage.getItem("cm_reloaded")!==h.version){
+  sessionStorage.setItem("cm_reloaded",h.version);location.reload();return}
+ $("modePill").textContent=h.ai_configured?("● Live AI · "+h.model):"○ Demo mode — no API key";
  if(!h.ai_configured)$("demoWarn").innerHTML='<div class="warn"><b>Demo mode:</b> no AI API key is configured on the server, so real AI analysis is unavailable. Templates, inventory and the workspace work fully. Add <code>GEMINI_API_KEY</code> as a Cloudflare Worker secret to enable live AI — see README.</div>'})
  .catch(()=>{$("modePill").textContent="○ Static demo — no backend";$("demoWarn").innerHTML='<div class="warn"><b>Static demo:</b> this copy has no backend, so AI calls cannot run here (the API key must stay server-side). Deploy the included Cloudflare Worker for real AI. Templates & inventory work fully.</div>'});
 // ---- Templates (curated, rules-checked) ----
@@ -595,6 +607,41 @@ function layoutNodes(nodes){
 function anchor(p,q,jitter){const dx=q.x-p.x,dy=q.y-p.y;
  if(Math.abs(dx)>=Math.abs(dy))return{x:p.x+Math.sign(dx||1)*p.w/2,y:p.y+jitter};
  return{x:p.x+jitter,y:p.y+Math.sign(dy||1)*p.h/2}}
+
+// ---- Arduino code check (mirrors server validator) ----
+function normalizeCode(raw){let c=String(raw||"").replace(/\r\n?/g,"\n").trim();
+ const f=c.match(/```(?:cpp|c\+\+|arduino|ino)?\s*\n([\s\S]*?)(?:```|$)/i);if(f)c=f[1].trim();
+ if((c.match(/\n/g)||[]).length<3&&/\\n/.test(c))c=c.replace(/\\n/g,"\n").replace(/\\t/g,"  ");
+ return c}
+function checkArduinoCode(raw,conns){const code=normalizeCode(raw),issues=[],warnings=[];
+ if(!code)issues.push("No Arduino code yet.");
+ if(/\bTODO\b|placeholder|starter sketch|see workspace notes/i.test(code))issues.push("This is only a starter/placeholder sketch — not a complete working program yet.");
+ if(!/\bvoid\s+setup\s*\(/.test(code))issues.push("Missing void setup().");
+ if(!/\bvoid\s+loop\s*\(/.test(code))issues.push("Missing void loop().");
+ const clean=code.replace(/\/\*[\s\S]*?\*\//g," ").replace(/\/\/.*$/gm," ").replace(/"(?:\\.|[^"\\])*"/g,'""');
+ for(const[o,c,l]of[["{","}","braces"],["(",")","parentheses"]]){
+  const a=clean.split(o).length-1,b=clean.split(c).length-1;
+  if(a!==b)issues.push(`Unbalanced ${l} (${a} open / ${b} close) — code may be cut off.`)}
+ const norm=v=>{const t=String(v||"").trim().toUpperCase().replace(/\s+/g,"");let m;
+  if(m=t.match(/^D(\d{1,2})$/))return m[1];if(m=t.match(/^GPIO(\d{1,2})$/))return m[1];
+  if(m=t.match(/^A(\d)$/))return"A"+m[1];if(m=t.match(/^(\d{1,2})$/))return m[1];return null};
+ const want=new Set();for(const c of conns||[])for(const[comp,pin]of[[c.from_component,c.from_pin],[c.to_component,c.to_pin]]){
+  const n=norm(pin);if(n&&/arduino|esp32|esp8266|uno|nano|mega|nodemcu|board/i.test(comp||""))want.add(n)}
+ const consts={},used=new Set();
+ for(const m of clean.matchAll(/(?:const\s+)?(?:int|byte|uint8_t|long)\s+([A-Za-z_]\w*)\s*=\s*(A\d|D\d{1,2}|GPIO\s?\d{1,2}|\d{1,2})\s*;/gi)){
+  const n=norm(m[2]);if(n&&/pin/i.test(m[1]))consts[m[1]]=n}
+ for(const m of clean.matchAll(/\b(?:pinMode|digitalWrite|digitalRead|analogRead|analogWrite|tone|noTone|pulseIn|attach)\s*\(\s*([A-Za-z_]\w*|A\d|D\d{1,2}|\d{1,2})/g)){
+  const n=consts[m[1]]||norm(m[1]);if(n)used.add(n)}
+ for(const[name,n]of Object.entries(consts))if(new RegExp("\\b"+name+"\\b").test(clean))used.add(n);
+ for(const n of used)if(want.size&&!want.has(n))issues.push(`Code uses pin ${n} but the wiring table does not connect it.`);
+ for(const n of want)if(!used.has(n))issues.push(`Wiring connects pin ${n} but the code never uses it.`);
+ if(code&&!/Serial\.begin\s*\(/.test(code))warnings.push("No Serial.begin() — Serial Monitor debugging will not work.");
+ const libs=[...code.matchAll(/#include\s*[<"]([^>"]+)[>"]/g)].map(m=>m[1]);
+ return{code,ok:!issues.length,issues,warnings,pins_used:[...used],board_pins:[...want],libraries:libs}}
+function codeCheckHTML(chk){return chk.ok
+ ?`<div class="codecheck ok">✅ <b>Code check passed</b> — setup/loop present, brackets balanced, code pins (${chk.pins_used.join(", ")||"—"}) match the wiring table.${chk.libraries.length?`<br>Install libraries first: <b>${chk.libraries.map(esc).join(", ")}</b> (Arduino IDE → Library Manager).`:""}${chk.warnings.map(w=>`<br>⚠️ ${esc(w)}`).join("")}<br><span class="mut">Static check only — still review wiring before powering.</span></div>`
+ :`<div class="codecheck bad">⛔ <b>Code check failed — do not upload yet:</b><ul>${chk.issues.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>${chk.warnings.map(w=>`⚠️ ${esc(w)}<br>`).join("")}</div>`}
+
 window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProjects[i]:ideaProjects[i];if(!p)return;
  const m=match(p),conns=getConnections(p);
  const nodes=[...new Set(conns.flatMap(c=>[c.from_component,c.to_component]))].slice(0,10);
@@ -628,8 +675,9 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
    <rect x="${-Math.min(104,label.length*4.6+16)}" y="${q.h/2-4}" width="${Math.min(208,label.length*9.2+32)}" height="30" rx="15" fill="#23204a"/>
    <text class="complab" x="0" y="${q.h/2+16}" text-anchor="middle" fill="#fff" style="fill:#fff;font-size:14px">${esc(label)}</text></g>`}).join("");
  const svg=`<div class="bp-shell" id="bpShell">
-  <div class="bp-tools"><button onclick="zoom(1.25)" aria-label="Zoom in">＋ Zoom</button>
-  <button onclick="zoom(.8)" aria-label="Zoom out">－ Zoom</button>
+  <div class="bp-tools"><button onclick="zoom(1.12)" aria-label="Zoom in">＋ Zoom</button>
+  <button onclick="zoom(.89)" aria-label="Zoom out">－ Zoom</button>
+  <span class="tag" id="zoomPct">100%</span>
   <button onclick="zoom(0)">⟲ Reset</button>
   <button onclick="bpFull()">⛶ Full screen</button>
   <div class="bp-legend"><span><i class="dot" style="background:#e63946"></i>Power</span>
@@ -653,9 +701,11 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
  ${svg}
  <h3>🧵 Wiring Table</h3>${table}
  <h3>Arduino Code</h3><p class="mut">Code pins must match the table above${pins.length?` — board pins used: <b>${pins.map(esc).join(", ")}</b>`:""}. Unverified until tested on hardware; install any libraries named in comments via Library Manager.</p>
- <textarea id="code" rows="14" style="font-family:monospace">${esc(p.code||"// No code generated for this project yet.")}</textarea>
- <p><button class="btn2" onclick="navigator.clipboard.writeText(document.getElementById('code').value);toast('Code copied')">Copy code</button>
- <button class="btn2" onclick="dl('${esc(p.title).replace(/[^a-z0-9]/gi,"_")}.ino',document.getElementById('code').value)">Download .ino</button>
+ <div id="codeCheck">${codeCheckHTML(checkArduinoCode(p.code,conns))}</div>
+ <textarea id="code" rows="14" style="font-family:monospace">${esc(normalizeCode(p.code)||"// No code generated for this project yet.")}</textarea>
+ <p><button class="btn2" onclick="checkCodeNow()">✓ Check code</button>
+ <button class="btn2" onclick="navigator.clipboard.writeText(normalizeCode(document.getElementById('code').value));toast('Code copied')">Copy code</button>
+ <button class="btn2" onclick="dl('${esc(p.title).replace(/[^a-z0-9]/gi,"_")}.ino',normalizeCode(document.getElementById('code').value))">Download .ino</button>
  <button class="btn2" onclick="openWS('${store}',${i})">Reset code</button></p>
  <h3>Assembly & Testing</h3><ol>${(p.next_steps&&p.next_steps.length?p.next_steps:["Wire with power disconnected","Upload code via USB","Open Serial Monitor at 9600 baud","Test each sensor one at a time","Only then connect motors/relays"]).map(x=>`<li class="mut">${esc(x)}</li>`).join("")}</ol>
  <h3>Safety</h3><ul>${(p.safety&&p.safety.length?p.safety:["Low-voltage DC only — never mains","Check polarity and 3.3V/5V levels","Motors need a driver + separate supply for larger loads"]).map(x=>`<li class="mut">${esc(x)}</li>`).join("")}</ul>
@@ -664,8 +714,19 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
  <button class="btn2" onclick="dl('circuitmind-project.json',JSON.stringify(window._cur,null,2))">Download project JSON</button></p>`;
  window._cur={...p,connections:conns};$("ws").showModal();$("ws").scrollTop=0;
  let scale=1,tx=0,ty=0;const g=$("bpg"),bp=$("bp"),note=$("wireNote");
- const apply=()=>g.setAttribute("transform",`translate(${tx},${ty}) scale(${scale})`);
- window.zoom=f=>{if(f===0){scale=1;tx=ty=0}else scale=Math.min(3.2,Math.max(.45,scale*f));apply()};
+ window.checkCodeNow=()=>{const chk=checkArduinoCode($("code").value,conns);
+  $("code").value=chk.code;$("codeCheck").innerHTML=codeCheckHTML(chk);
+  toast(chk.ok?"Code check passed ✅":"Code check failed — see issues above")};
+ // Gentle zoom: small steps, max 200%, always zooms around a fixed point
+ // (centre / pinch midpoint) so the diagram never flies off-screen.
+ const ZMIN=.6,ZMAX=2;
+ const clampPan=()=>{const mx=460*scale,my=320*scale;
+  tx=Math.min(mx,Math.max(-mx,tx));ty=Math.min(my,Math.max(-my,ty))};
+ const apply=()=>{clampPan();g.setAttribute("transform",`translate(${tx},${ty}) scale(${scale})`);
+  const zp=$("zoomPct");if(zp)zp.textContent=Math.round(scale*100)+"%"};
+ const zoomAt=(f,cx=460,cy=320)=>{const ns=Math.min(ZMAX,Math.max(ZMIN,scale*f));
+  const r=ns/scale;tx=cx-(cx-tx)*r;ty=cy-(cy-ty)*r;scale=ns;apply()};
+ window.zoom=f=>{if(f===0){scale=1;tx=ty=0;apply()}else zoomAt(f)};
  window.bpFull=()=>{const sh=$("bpShell");if(document.fullscreenElement)document.exitFullscreen();
   else if(sh.requestFullscreen)sh.requestFullscreen();else toast("Full screen not supported here — rotate your phone")};
  const wireEls=[...bp.querySelectorAll(".wire")];
@@ -690,11 +751,17 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
    if(Math.abs(dx)+Math.abs(dy)>1)moved=true;tx+=dx;ty+=dy;apply()}
   else if(pointers.size===2){const pts=[...pointers.values()];
    const d=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);
-   if(lastPinch)scale=Math.min(3.2,Math.max(.45,scale*d/lastPinch));
-   lastPinch=d;moved=true;apply()}});
+   if(lastPinch){const mx=((pts[0].x+pts[1].x)/2-r.left)*unit,
+     my=((pts[0].y+pts[1].y)/2-r.top)*(640/r.height);
+    zoomAt(Math.sqrt(d/lastPinch),mx,my)} // sqrt = half-speed pinch, no jumps
+   lastPinch=d;moved=true}});
  const endPointer=e=>{pointers.delete(e.pointerId);if(pointers.size<2)lastPinch=0};
  bp.addEventListener("pointerup",endPointer);bp.addEventListener("pointercancel",endPointer);
- bp.addEventListener("wheel",e=>{e.preventDefault();zoom(e.deltaY<0?1.12:.89)},{passive:false});
+ bp.addEventListener("wheel",e=>{e.preventDefault();
+  const dy=e.deltaMode===1?e.deltaY*16:e.deltaY;
+  const r=bp.getBoundingClientRect();
+  zoomAt(Math.min(1.05,Math.max(.95,Math.exp(-dy*.0012))),
+    (e.clientX-r.left)*(920/r.width),(e.clientY-r.top)*(640/r.height))},{passive:false});
 };
 window.dl=(name,text)=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/plain"}));a.download=name;a.click()};
 window.saveProj=(s,i)=>{const p=s==="tpl"?TEMPLATES[i]:s==="ai"?aiProjects[i]:ideaProjects[i];saved.push(p);localStorage.setItem("cm_saved",JSON.stringify(saved));toast("Project saved — survives refresh")};
