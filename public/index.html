@@ -142,6 +142,33 @@ img,svg,canvas{max-width:100%}
  body{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
  #toast{bottom:calc(92px + env(safe-area-inset-bottom));text-align:center}
 }
+
+/* ===== Connection diagram v2: realistic, easy to follow ===== */
+.bp-shell{background:linear-gradient(160deg,#fffdf7,#eef6ff);border:4px solid #fff;border-radius:26px;
+ box-shadow:0 16px 36px rgba(35,32,74,.14);padding:10px}
+.bp-shell:fullscreen{background:#fff8ec;padding:18px;overflow:auto}
+.bp-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:2px 0 8px}
+.bp-tools button{background:#fff;border:3px solid var(--line);border-radius:999px;padding:9px 15px;
+ font:inherit;font-weight:800;cursor:pointer;min-height:44px;box-shadow:0 4px 0 var(--line)}
+.bp-tools button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--line)}
+.bp-legend{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.bp-legend span{background:#fff;border:2px solid var(--line);border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:800}
+.bpwrap{overflow:hidden;border-radius:20px;background:
+ radial-gradient(circle,#d9e6ff 1.6px,transparent 1.7px) 0 0/26px 26px,#f7fbff;
+ border:3px solid #e3ecff;touch-action:none}
+.bpwrap svg{min-width:0;width:100%;height:auto;display:block;cursor:grab}
+.bpwrap svg:active{cursor:grabbing}
+.bp-shell:fullscreen .bpwrap svg{height:calc(100vh - 190px)}
+.wire-note{background:#23204a;color:#fff;border-radius:18px;padding:13px 16px;margin-top:10px;
+ font-weight:700;line-height:1.5;min-height:52px}
+.wire-note b{color:#ffd166}
+svg .comp{cursor:pointer}
+svg .comp:hover{filter:brightness(1.06)}
+svg .wire{cursor:pointer;transition:opacity .18s}
+svg .pinlab{font-size:12.5px;font-weight:800;fill:#23204a}
+svg .complab{font-size:15px;font-weight:800;fill:#23204a}
+svg .wire-num{font-size:13px;font-weight:800;fill:#23204a}
+@media(max-width:720px){.bp-legend{margin-left:0}.bp-tools button{flex:1;padding:9px 6px;font-size:14px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
 </style></head><body>
 <nav><div class="nav"><div class="logo"><i>⚡</i>Circuit<span>Mind</span></div><div>
@@ -439,26 +466,180 @@ $("ideaBtn").onclick=async()=>{if(inFlight["/api/idea"])return;if(!$("ideaTxt").
   ideaProjects=d.projects;$("ideaGrid").innerHTML=ideaProjects.map((p,i)=>projCard(p,i,"idea")).join("")}
  catch(e){$("ideaGrid").innerHTML=errBox(e,"ideaBtn")}finally{done()}};
 $("tplGrid").innerHTML=TEMPLATES.map((p,i)=>projCard(p,i,"tpl")).join("");
-// ---- Workspace + blueprint ----
-const WIRE_HEX={red:"#ff5252",black:"#3a3757",yellow:"#ffd166",green:"#06d6a0",blue:"#4cc9f0",orange:"#ff9f43",white:"#f1f2f6",purple:"#a55eea",brown:"#b07d4f",grey:"#95a5a6"};
+// ---- Workspace + connection diagram ----
+// Diagram, wiring table and code pins all derive from connections[] (single source).
+const WIRE_HEX={red:"#e63946",black:"#2b2b3a",yellow:"#f4b400",green:"#06a67a",blue:"#2196d3",orange:"#f77f00",white:"#9aa5b1",purple:"#7b5cff",brown:"#9c6644",grey:"#7d8590",pink:"#ef476f"};
 function getConnections(p){
  if(p.connections&&p.connections.length)return p.connections;
  const req=p.required||[];
  return req.slice(1).map((r,i)=>({from_component:r,from_pin:"signal",to_component:req[0]||"Board",to_pin:"free pin — verify",wire_color:Object.keys(WIRE_HEX)[i%10],note:"Proposed — verify pin & voltage (3.3V vs 5V), share GND"}));
 }
+function compKind(n){n=String(n).toLowerCase();
+ if(/arduino|uno|nano|mega|board/.test(n))return"board";
+ if(/esp32|esp8266|nodemcu/.test(n))return"esp";
+ if(/soil|moisture/.test(n))return"soil";
+ if(/ultrasonic|hc-sr04|distance/.test(n))return"ultra";
+ if(/relay/.test(n))return"relay";
+ if(/pump/.test(n))return"pump";
+ if(/resistor|220|ohm|Ω/.test(n))return"resistor";
+ if(/oled|lcd|display|screen/.test(n))return"display";
+ if(/led/.test(n)&&!/strip/.test(n))return"led";
+ if(/strip/.test(n))return"strip";
+ if(/servo/.test(n))return"servo";
+ if(/motor|fan/.test(n))return"motor";
+ if(/buzzer|speaker/.test(n))return"buzzer";
+ if(/battery|power|supply|usb|adapter|5v|9v|12v/.test(n))return"power";
+ if(/breadboard/.test(n))return"bread";
+ if(/button|switch/.test(n))return"button";
+ if(/potentiometer|knob/.test(n))return"pot";
+ if(/dht|temperature|humidity|pir|motion|ldr|light sensor|gas|sensor|module/.test(n))return"sensor";
+ return"module"}
+// Realistic little illustrations, drawn in a ~190x120 box centred on 0,0.
+function compArt(kind){
+ const pinRow=(y,n,x0=-72,dx=18)=>Array.from({length:n},(_,i)=>`<circle cx="${x0+i*dx}" cy="${y}" r="4.5" fill="#23204a" stroke="#ffd166" stroke-width="2"/>`).join("");
+ switch(kind){
+ case "board":return`<rect x="-98" y="-62" width="196" height="124" rx="14" fill="#00979d" stroke="#006d72" stroke-width="4"/>
+  <rect x="-98" y="-46" width="42" height="38" rx="5" fill="#cfd8e3" stroke="#8fa3b8" stroke-width="3"/><rect x="-90" y="-38" width="26" height="22" fill="#5b6b7c"/>
+  <circle cx="-76" cy="38" r="15" fill="#23204a"/><circle cx="-76" cy="38" r="7" fill="#4a476e"/>
+  <rect x="-28" y="-8" width="86" height="24" rx="4" fill="#23204a"/>${Array.from({length:9},(_,i)=>`<rect x="${-22+i*9}" y="-14" width="4" height="7" fill="#d9dee8"/><rect x="${-22+i*9}" y="15" width="4" height="7" fill="#d9dee8"/>`).join("")}
+  <text x="15" y="8" text-anchor="middle" font-size="11" fill="#fff" font-weight="800">ATmega328P</text>
+  <rect x="-52" y="-62" width="150" height="17" fill="#23204a"/>${pinRow(-53,8,-38,18)}
+  <rect x="-52" y="45" width="150" height="17" fill="#23204a"/>${pinRow(53,8,-38,18)}
+  <text x="23" y="-68" text-anchor="middle" font-size="11" fill="#006d72" font-weight="800">D13 D12 D11 D10 D9 D8 D7 D6</text>
+  <text x="23" y="80" text-anchor="middle" font-size="11" fill="#006d72" font-weight="800">5V GND A0 A1 A2 A3 A4 A5</text>
+  <circle cx="78" cy="-28" r="6" fill="#ffd166"/><circle cx="60" cy="-28" r="6" fill="#06d6a0"/><circle cx="42" cy="-28" r="6" fill="#ff6b6b"/>
+  <text x="52" y="38" font-size="15" fill="#ffffff" font-weight="800" opacity=".9">UNO</text>`;
+ case "esp":return`<rect x="-62" y="-66" width="124" height="132" rx="12" fill="#23204a" stroke="#111" stroke-width="4"/>
+  <rect x="-42" y="-66" width="84" height="44" rx="6" fill="#c9d4e3"/><path d="M-32 -58 h64 M-32 -46 h64 M-32 -34 h40" stroke="#7d8ea3" stroke-width="5"/>
+  <rect x="-30" y="-8" width="60" height="52" rx="6" fill="#3a3757"/><text x="0" y="22" text-anchor="middle" font-size="13" fill="#fff" font-weight="800">ESP32</text>
+  ${pinRow(-52,1,-52)}${Array.from({length:6},(_,i)=>`<circle cx="-52" cy="${-40+i*18}" r="4.5" fill="#ffd166"/><circle cx="52" cy="${-40+i*18}" r="4.5" fill="#ffd166"/>`).join("")}
+  <rect x="-18" y="52" width="36" height="14" rx="6" fill="#cfd8e3"/>`;
+ case "ultra":return`<rect x="-82" y="-46" width="164" height="92" rx="12" fill="#2f6fd0" stroke="#1d4e96" stroke-width="4"/>
+  ${[-42,42].map(x=>`<circle cx="${x}" cy="-8" r="30" fill="#e8ecf5" stroke="#9fb2c8" stroke-width="5"/><circle cx="${x}" cy="-8" r="17" fill="#b9c7d8"/><circle cx="${x}" cy="-8" r="7" fill="#5b6b7c"/>`).join("")}
+  <rect x="-30" y="30" width="60" height="14" rx="4" fill="#23204a"/>${pinRow(52,4,-27,18)}
+  <text x="0" y="-56" text-anchor="middle" font-size="12" fill="#1d4e96" font-weight="800">HC-SR04</text>`;
+ case "soil":return`<path d="M-34 -58 v74 q0 14 12 14 h10 v-88z M8 -58 v88 h10 q12 0 12 -14 v-74z" fill="#f4b400" stroke="#c98a00" stroke-width="3"/>
+  <path d="M-22 -44 v58 M18 -44 v58" stroke="#fff3c4" stroke-width="6"/>
+  <rect x="-58" y="22" width="116" height="46" rx="10" fill="#1d9e75" stroke="#12755a" stroke-width="4"/>
+  <rect x="-16" y="32" width="32" height="24" rx="4" fill="#23204a"/>${pinRow(76,3,-18,18)}`;
+ case "sensor":return`<rect x="-72" y="-48" width="144" height="96" rx="12" fill="#1d9e75" stroke="#12755a" stroke-width="4"/>
+  <rect x="-34" y="-30" width="68" height="48" rx="8" fill="#e8f6f0"/><circle cx="0" cy="-6" r="15" fill="#4cc9f0" stroke="#12755a" stroke-width="4"/>
+  <circle cx="48" cy="-30" r="6" fill="#ff6b6b"/>${pinRow(58,3,-18,18)}`;
+ case "relay":return`<rect x="-84" y="-56" width="168" height="112" rx="12" fill="#2f6fd0" stroke="#1d4e96" stroke-width="4"/>
+  <rect x="-52" y="-44" width="104" height="66" rx="8" fill="#3a86e8" stroke="#1d4e96" stroke-width="3"/>
+  <text x="0" y="-14" text-anchor="middle" font-size="14" fill="#fff" font-weight="800">RELAY</text>
+  <text x="0" y="6" text-anchor="middle" font-size="11" fill="#dbeafe">5V · 10A</text>
+  <circle cx="62" cy="-36" r="6" fill="#ff5252"/><circle cx="44" cy="-36" r="6" fill="#06d6a0"/>
+  ${[-48,0,48].map(x=>`<rect x="${x-18}" y="28" width="36" height="26" rx="4" fill="#1d9e75"/><circle cx="${x}" cy="41" r="8" fill="#cfd8e3" stroke="#5b6b7c" stroke-width="3"/><path d="M${x-5} 41 h10" stroke="#5b6b7c" stroke-width="3"/>`).join("")}
+  <text x="-48" y="70" text-anchor="middle" font-size="11" fill="#12755a" font-weight="800">NO</text><text x="0" y="70" text-anchor="middle" font-size="11" fill="#12755a" font-weight="800">COM</text><text x="48" y="70" text-anchor="middle" font-size="11" fill="#12755a" font-weight="800">NC</text>`;
+ case "pump":return`<path d="M30 -46 q44 -18 52 22" fill="none" stroke="#7dd3fc" stroke-width="13" stroke-linecap="round"/>
+  <rect x="-64" y="-44" width="104" height="88" rx="26" fill="#2196d3" stroke="#146c9c" stroke-width="4"/>
+  <circle cx="-12" cy="0" r="30" fill="#4cc9f0" stroke="#146c9c" stroke-width="4"/><circle cx="-12" cy="0" r="12" fill="#e0f2fe"/>
+  <path d="M-12 0 L-12 -24 M-12 0 L10 12 M-12 0 L-34 12" stroke="#146c9c" stroke-width="7" stroke-linecap="round"/>
+  <path d="M-52 44 q-16 22 -38 16 M-30 44 q-8 24 -30 24" fill="none" stroke="#e63946" stroke-width="5"/><path d="M-30 44 q-8 24 -30 24" fill="none" stroke="#2b2b3a" stroke-width="5" transform="translate(14,4)"/>`;
+ case "led":return`<path d="M-26 18 v-34 a26 26 0 0 1 52 0 v34z" fill="#ff5252" stroke="#c9184a" stroke-width="4" opacity=".94"/>
+  <path d="M-12 -34 a18 18 0 0 1 14 -10" fill="none" stroke="#ffd6dd" stroke-width="7" stroke-linecap="round"/>
+  <rect x="-30" y="16" width="60" height="9" rx="4" fill="#c9184a"/>
+  <path d="M-13 25 v52 M15 25 v38" stroke="#9aa5b1" stroke-width="6" stroke-linecap="round"/>
+  <text x="-13" y="94" text-anchor="middle" font-size="15" fill="#c9184a" font-weight="800">+</text><text x="15" y="82" text-anchor="middle" font-size="15" fill="#5b6b7c" font-weight="800">−</text>`;
+ case "resistor":return`<path d="M-92 0 h34 M58 0 h34" stroke="#9aa5b1" stroke-width="6" stroke-linecap="round"/>
+  <rect x="-58" y="-24" width="116" height="48" rx="24" fill="#f2d5a0" stroke="#c9a35c" stroke-width="4"/>
+  ${[["#e63946",-34],["#e63946",-12],["#8b5a2b",10],["#d4af37",36]].map(([c,x])=>`<rect x="${x}" y="-24" width="11" height="48" fill="${c}"/>`).join("")}`;
+ case "power":return`<rect x="-56" y="-58" width="112" height="116" rx="20" fill="#23204a" stroke="#111" stroke-width="4"/>
+  <rect x="-34" y="-40" width="68" height="34" rx="8" fill="#3a3757"/><path d="M6 -38 L-12 -14 h13 L-6 2 L16 -22 H3z" fill="#ffd166"/>
+  <rect x="-26" y="16" width="52" height="20" rx="9" fill="#cfd8e3"/><rect x="-16" y="21" width="32" height="10" rx="5" fill="#5b6b7c"/>
+  <text x="0" y="54" text-anchor="middle" font-size="13" fill="#fff" font-weight="800">USB 5V</text>`;
+ case "servo":return`<rect x="-58" y="-38" width="116" height="84" rx="14" fill="#2f6fd0" stroke="#1d4e96" stroke-width="4"/>
+  <rect x="-84" y="-16" width="28" height="18" rx="6" fill="#2f6fd0"/><rect x="56" y="-16" width="28" height="18" rx="6" fill="#2f6fd0"/>
+  <circle cx="0" cy="-46" r="17" fill="#f8fafc" stroke="#9aa5b1" stroke-width="4"/>
+  <path d="M0 -46 L52 -66 M0 -46 L-38 -70" stroke="#f8fafc" stroke-width="13" stroke-linecap="round"/><circle cx="0" cy="-46" r="6" fill="#5b6b7c"/>
+  <text x="0" y="22" text-anchor="middle" font-size="13" fill="#fff" font-weight="800">SERVO</text>
+  <path d="M-30 46 q-10 24 -34 28 M0 46 v30 M30 46 q10 24 34 28" fill="none" stroke="#f4b400" stroke-width="5"/>`;
+ case "motor":return`<rect x="-70" y="-40" width="118" height="80" rx="38" fill="#c7d0dc" stroke="#7d8ea3" stroke-width="4"/>
+  <rect x="-70" y="-40" width="34" height="80" rx="17" fill="#f4b400"/>
+  <circle cx="62" cy="0" r="27" fill="#23204a"/><circle cx="62" cy="0" r="10" fill="#ffd166"/>
+  <path d="M62 -27 v54 M35 0 h54" stroke="#4a476e" stroke-width="8"/>
+  <path d="M-52 40 q-14 22 -36 20" fill="none" stroke="#e63946" stroke-width="5"/><path d="M-24 40 q-6 24 -28 28" fill="none" stroke="#2b2b3a" stroke-width="5"/>`;
+ case "buzzer":return`<circle cx="0" cy="-8" r="52" fill="#23204a" stroke="#111" stroke-width="4"/><circle cx="0" cy="-8" r="34" fill="#3a3757"/>
+  <circle cx="0" cy="-8" r="11" fill="#111"/><path d="M52 -42 a48 48 0 0 1 0 68 M66 -56 a66 66 0 0 1 0 96" fill="none" stroke="#f4b400" stroke-width="6" stroke-linecap="round"/>
+  <path d="M-18 42 v34 M18 42 v26" stroke="#9aa5b1" stroke-width="6" stroke-linecap="round"/>`;
+ case "display":return`<rect x="-88" y="-54" width="176" height="108" rx="14" fill="#1d4e96" stroke="#12325f" stroke-width="4"/>
+  <rect x="-72" y="-38" width="144" height="70" rx="8" fill="#0b1e3a"/>
+  <text x="0" y="-8" text-anchor="middle" font-size="19" fill="#4cc9f0" font-weight="800">24.5°C</text>
+  <text x="0" y="18" text-anchor="middle" font-size="13" fill="#06d6a0">Humidity 61%</text>${pinRow(66,4,-27,18)}`;
+ case "strip":return`<rect x="-96" y="-20" width="192" height="40" rx="18" fill="#f8fafc" stroke="#cbd5e1" stroke-width="4"/>
+  ${[-70,-35,0,35,70].map((x,i)=>`<circle cx="${x}" cy="0" r="13" fill="${["#ff5252","#ffd166","#06d6a0","#4cc9f0","#a55eea"][i]}"/>`).join("")}`;
+ case "bread":return`<rect x="-92" y="-56" width="184" height="112" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="4"/>
+  <path d="M-80 -36 h160 M-80 36 h160" stroke="#ff8fa3" stroke-width="4"/><path d="M-80 -24 h160 M-80 24 h160" stroke="#7dd3fc" stroke-width="4"/>
+  ${Array.from({length:5},(_,r)=>Array.from({length:10},(_,c)=>`<circle cx="${-72+c*16}" cy="${-12+r*9}" r="2.6" fill="#94a3b8"/>`).join("")).join("")}`;
+ case "button":return`<rect x="-52" y="-44" width="104" height="88" rx="14" fill="#334155"/><circle cx="0" cy="0" r="30" fill="#ff5252" stroke="#c9184a" stroke-width="5"/>
+  <circle cx="-10" cy="-12" r="9" fill="#ffd6dd"/>${pinRow(58,2,-18,36)}`;
+ case "pot":return`<rect x="-56" y="-34" width="112" height="76" rx="14" fill="#2f6fd0"/><circle cx="0" cy="-2" r="34" fill="#e2e8f0" stroke="#94a3b8" stroke-width="5"/>
+  <path d="M0 -2 L20 -24" stroke="#23204a" stroke-width="7" stroke-linecap="round"/>${pinRow(58,3,-18,18)}`;
+ default:return`<rect x="-78" y="-50" width="156" height="100" rx="14" fill="#7b5cff" stroke="#5a3ee0" stroke-width="4"/>
+  <rect x="-34" y="-26" width="68" height="44" rx="7" fill="#23204a"/><text x="0" y="2" text-anchor="middle" font-size="12" fill="#fff" font-weight="800">MODULE</text>
+  <circle cx="54" cy="-30" r="6" fill="#06d6a0"/>${pinRow(62,4,-27,18)}`}}
+function layoutNodes(nodes){
+ const pos={},board=nodes.find(n=>["board","esp"].includes(compKind(n)));
+ const left=[],right=[],bottom=[];
+ nodes.forEach(n=>{if(n===board)return;const k=compKind(n);
+  if(["power","resistor","bread","led"].includes(k))bottom.push(n);
+  else if(["sensor","soil","ultra","button","pot"].includes(k))left.push(n);
+  else right.push(n)});
+ const spread=(arr,x)=>arr.forEach((n,i)=>{const top=125,bot=bottom.length?335:465;const y=arr.length===1?275:top+i*((bot-top)/Math.max(1,arr.length-1));pos[n]={x,y,w:190,h:150}});
+ if(board){pos[board]={x:460,y:285,w:230,h:180};spread(left,150);spread(right,772);
+  bottom.forEach((n,i)=>pos[n]={x:460+(i-(bottom.length-1)/2)*245,y:522,w:200,h:124});
+  if(!left.length&&right.length>2){/* keep outputs right, wires stay readable */}
+ }else nodes.forEach((n,i)=>pos[n]={x:170+(i%3)*290,y:150+Math.floor(i/3)*230,w:200,h:160});
+ return pos}
+function anchor(p,q,jitter){const dx=q.x-p.x,dy=q.y-p.y;
+ if(Math.abs(dx)>=Math.abs(dy))return{x:p.x+Math.sign(dx||1)*p.w/2,y:p.y+jitter};
+ return{x:p.x+jitter,y:p.y+Math.sign(dy||1)*p.h/2}}
 window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProjects[i]:ideaProjects[i];if(!p)return;
- const m=match(p);
- const conns=getConnections(p); // SINGLE SOURCE for diagram + table + pin check
+ const m=match(p),conns=getConnections(p);
  const nodes=[...new Set(conns.flatMap(c=>[c.from_component,c.to_component]))].slice(0,10);
- const pos={};nodes.forEach((n,k)=>pos[n]=[120+(k%4)*210,80+Math.floor(k/4)*160]);
- const svg=`<div class="bpwrap"><svg id="bp" viewBox="0 0 920 420" style="width:100%;background:linear-gradient(150deg,#2b2a6b,#4a3aff);border:4px solid #fff;border-radius:22px;cursor:grab">
- <g id="bpg">${conns.map((c,k)=>{if(!pos[c.from_component]||!pos[c.to_component])return"";
-   const a=pos[c.from_component],b=pos[c.to_component],mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2-14-(k%3)*12;
-   return`<path d="M${a[0]} ${a[1]} Q${mx} ${my+28} ${b[0]} ${b[1]}" fill="none" stroke="${WIRE_HEX[c.wire_color]||"#ffd166"}" stroke-width="3" opacity=".9"/>
-   <text x="${mx}" y="${my}" text-anchor="middle" font-size="11">${esc(c.from_pin)} → ${esc(c.to_pin)}</text>`}).join("")}
- ${nodes.map(n=>`<g class="node" data-n="${esc(n)}"><rect x="${pos[n][0]-84}" y="${pos[n][1]-27}" width="168" height="54" rx="12" fill="#ffffff22" stroke="#ffffff"/><text x="${pos[n][0]}" y="${pos[n][1]+4}" text-anchor="middle">${esc(n.slice(0,26))}</text></g>`).join("")}</g></svg></div>`;
- const table=`<div class="bpwrap"><table class="wiretable"><thead><tr><th>Wire</th><th>From</th><th>To</th><th>Note</th></tr></thead><tbody>
- ${conns.map(c=>`<tr><td><span class="dot" style="background:${WIRE_HEX[c.wire_color]||"#ffd166"}"></span>${esc(c.wire_color||"")}</td>
+ const pos=layoutNodes(nodes);
+ const touch={},slot={};
+ conns.forEach(c=>{touch[c.from_component]=(touch[c.from_component]||0)+1;touch[c.to_component]=(touch[c.to_component]||0)+1});
+ const slotOff=n=>{slot[n]=(slot[n]||0)+1;return (slot[n]-1-(touch[n]-1)/2)*21};
+ const shortPin=t=>{t=String(t);return t.length>15?t.replace(/\s*\(.*\)/,"").slice(0,15):t};
+ const wires=conns.map((c,k)=>{const a0=pos[c.from_component],b0=pos[c.to_component];if(!a0||!b0)return"";
+  const a=anchor(a0,b0,slotOff(c.from_component)),b=anchor(b0,a0,slotOff(c.to_component)),mx=(a.x+b.x)/2;
+  const d=`M${a.x} ${a.y} C${mx} ${a.y},${mx} ${b.y},${b.x} ${b.y}`;
+  const col=WIRE_HEX[String(c.wire_color||"").toLowerCase()]||"#f4b400";
+  const t=.5+((k%3)-1)*.14,u=1-t;
+  const midx=u*u*u*a.x+3*u*u*t*mx+3*u*t*t*mx+t*t*t*b.x;
+  const midy=u*u*u*a.y+3*u*u*t*a.y+3*u*t*t*b.y+t*t*t*b.y;
+  const lab=(pt,raw,side)=>{const txt=shortPin(raw),w=Math.max(42,txt.length*8+16);
+   return`<g pointer-events="none"><rect x="${pt.x+(side>0?9:-w-9)}" y="${pt.y-13}" width="${w}" height="26" rx="13" fill="#ffffff" stroke="${col}" stroke-width="2.5"/>
+   <text class="pinlab" x="${pt.x+(side>0?9+w/2:-9-w/2)}" y="${pt.y+4}" text-anchor="middle">${esc(txt)}</text></g>`};
+  return`<g class="wire" data-k="${k}" data-a="${esc(c.from_component)}" data-b="${esc(c.to_component)}">
+   <path d="${d}" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round" opacity=".85"/>
+   <path class="wireline" d="${d}" fill="none" stroke="${col}" stroke-width="5.5" stroke-linecap="round"/>
+   <circle cx="${a.x}" cy="${a.y}" r="7" fill="#fff" stroke="${col}" stroke-width="4"/>
+   <circle cx="${b.x}" cy="${b.y}" r="7" fill="#fff" stroke="${col}" stroke-width="4"/>
+   ${lab(a,c.from_pin,b.x>=a.x?1:-1)}${lab(b,c.to_pin,a.x>=b.x?1:-1)}
+   <g class="wirebadge"><circle cx="${midx}" cy="${midy}" r="15" fill="#ffffff" stroke="${col}" stroke-width="4"/>
+   <text class="wire-num" x="${midx}" y="${midy+5}" text-anchor="middle">${k+1}</text></g></g>`}).join("");
+ const comps=nodes.map(n=>{const q=pos[n],label=n.length>26?n.slice(0,25)+"…":n;
+  return`<g class="comp" data-n="${esc(n)}" transform="translate(${q.x},${q.y})">
+   <rect x="${-q.w/2}" y="${-q.h/2}" width="${q.w}" height="${q.h}" rx="24" fill="#ffffff" opacity=".72"/>
+   ${compArt(compKind(n))}
+   <rect x="${-Math.min(104,label.length*4.6+16)}" y="${q.h/2-4}" width="${Math.min(208,label.length*9.2+32)}" height="30" rx="15" fill="#23204a"/>
+   <text class="complab" x="0" y="${q.h/2+16}" text-anchor="middle" fill="#fff" style="fill:#fff;font-size:14px">${esc(label)}</text></g>`}).join("");
+ const svg=`<div class="bp-shell" id="bpShell">
+  <div class="bp-tools"><button onclick="zoom(1.25)" aria-label="Zoom in">＋ Zoom</button>
+  <button onclick="zoom(.8)" aria-label="Zoom out">－ Zoom</button>
+  <button onclick="zoom(0)">⟲ Reset</button>
+  <button onclick="bpFull()">⛶ Full screen</button>
+  <div class="bp-legend"><span><i class="dot" style="background:#e63946"></i>Power</span>
+  <span><i class="dot" style="background:#2b2b3a"></i>Ground</span>
+  <span><i class="dot" style="background:#f4b400"></i>Signal</span></div></div>
+  <div class="bpwrap"><svg id="bp" viewBox="0 0 920 640" role="img" aria-label="Connection diagram. Tap a component or a numbered wire.">
+  <g id="bpg">${wires}${comps}</g></svg></div>
+  <div class="wire-note" id="wireNote">👆 <b>Tap any part</b> to see only its wires, or tap a <b>numbered wire</b> to read that connection. Drag to move, pinch or scroll to zoom.</div></div>`;
+ const table=`<div class="bpwrap" style="touch-action:auto"><table class="wiretable"><thead><tr><th>#</th><th>Wire</th><th>From</th><th>To</th><th>Note</th></tr></thead><tbody>
+ ${conns.map((c,k)=>`<tr><td><b>${k+1}</b></td><td><span class="dot" style="background:${WIRE_HEX[String(c.wire_color||"").toLowerCase()]||"#f4b400"}"></span>${esc(c.wire_color||"")}</td>
  <td><b>${esc(c.from_component)}</b><br>${esc(c.from_pin)}</td><td><b>${esc(c.to_component)}</b><br>${esc(c.to_pin)}</td>
  <td class="mut">${esc(c.note||"")}</td></tr>`).join("")}</tbody></table></div>`;
  const pins=[...new Set(conns.flatMap(c=>[c.from_pin,c.to_pin]).filter(x=>/^(D\d+|A\d+|GPIO ?\d+|\d+)$/i.test(String(x).trim())))];
@@ -468,8 +649,8 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
  <p><span class="tag">${esc(p.difficulty||"")}</span><span class="tag">${esc(p.time||"")}</span><span class="tag">Feasibility: ${esc(p.feasibility||"—")}</span></p>
  <h3>Components</h3><p>${m.owned.map(x=>`<span class="tag ok">✓ owned: ${esc(x)}</span>`).join("")}${m.missing.map(x=>`<span class="tag miss">missing: ${esc(x)}</span>`).join("")}</p>
  <p class="mut">${esc(p.compatibility||"")} ${esc(p.alternatives||"")}</p>
- <h3>🔌 Connection Diagram</h3><p class="mut">Diagram, wiring table and code pins all come from the same connection list. Proposed connections — review before powering; not an electrical simulation. Drag to pan, scroll sideways on mobile.</p>
- <p><button class="btn2" style="width:auto" onclick="zoom(1.2)">Zoom +</button> <button class="btn2" style="width:auto" onclick="zoom(.8)">Zoom −</button> <button class="btn2" style="width:auto" onclick="zoom(0)">Reset</button></p>${svg}
+ <h3>🔌 Connection Diagram</h3><p class="mut">Follow the numbered coloured wires. Pin names are written at both ends of every wire, and the numbers match the wiring table below. Proposed connections — review before powering; not an electrical simulation.</p>
+ ${svg}
  <h3>🧵 Wiring Table</h3>${table}
  <h3>Arduino Code</h3><p class="mut">Code pins must match the table above${pins.length?` — board pins used: <b>${pins.map(esc).join(", ")}</b>`:""}. Unverified until tested on hardware; install any libraries named in comments via Library Manager.</p>
  <textarea id="code" rows="14" style="font-family:monospace">${esc(p.code||"// No code generated for this project yet.")}</textarea>
@@ -482,10 +663,39 @@ window.openWS=(store,i)=>{const p=store==="tpl"?TEMPLATES[i]:store==="ai"?aiProj
  <p><button class="btn" onclick="saveProj('${store}',${i})">Save project</button>
  <button class="btn2" onclick="dl('circuitmind-project.json',JSON.stringify(window._cur,null,2))">Download project JSON</button></p>`;
  window._cur={...p,connections:conns};$("ws").showModal();$("ws").scrollTop=0;
- let scale=1,tx=0,ty=0,drag=null;const g=$("bpg"),bp=$("bp");
- window.zoom=f=>{if(f===0){scale=1;tx=ty=0}else scale*=f;g.setAttribute("transform",`translate(${tx},${ty}) scale(${scale})`)};
- bp.onpointerdown=e=>drag=[e.clientX,e.clientY];bp.onpointermove=e=>{if(!drag)return;tx+=e.clientX-drag[0];ty+=e.clientY-drag[1];drag=[e.clientX,e.clientY];zoom(1)};bp.onpointerup=()=>drag=null;
- bp.querySelectorAll(".node").forEach(n=>n.onclick=()=>toast(n.dataset.n))};
+ let scale=1,tx=0,ty=0;const g=$("bpg"),bp=$("bp"),note=$("wireNote");
+ const apply=()=>g.setAttribute("transform",`translate(${tx},${ty}) scale(${scale})`);
+ window.zoom=f=>{if(f===0){scale=1;tx=ty=0}else scale=Math.min(3.2,Math.max(.45,scale*f));apply()};
+ window.bpFull=()=>{const sh=$("bpShell");if(document.fullscreenElement)document.exitFullscreen();
+  else if(sh.requestFullscreen)sh.requestFullscreen();else toast("Full screen not supported here — rotate your phone")};
+ const wireEls=[...bp.querySelectorAll(".wire")];
+ function showWire(k){const c=conns[k];wireEls.forEach(w=>{const on=+w.dataset.k===k;
+   w.style.opacity=on?1:.14;w.querySelector(".wireline").setAttribute("stroke-width",on?9:5.5)});
+  note.innerHTML=`<b>Wire ${k+1} (${esc(c.wire_color||"")}):</b> ${esc(c.from_component)} <b>${esc(c.from_pin)}</b> → ${esc(c.to_component)} <b>${esc(c.to_pin)}</b>${c.note?`<br>${esc(c.note)}`:""}`}
+ function showComp(n){let count=0;wireEls.forEach(w=>{const on=w.dataset.a===n||w.dataset.b===n;if(on)count++;
+   w.style.opacity=on?1:.1;w.querySelector(".wireline").setAttribute("stroke-width",on?8:5.5)});
+  note.innerHTML=`<b>${esc(n)}</b> has <b>${count} wire${count===1?"":"s"}</b>. Tap a numbered wire for its exact pins. Tap empty space to show all wires again.`}
+ function showAll(){wireEls.forEach(w=>{w.style.opacity=1;w.querySelector(".wireline").setAttribute("stroke-width",5.5)});
+  note.innerHTML=`👆 <b>Tap any part</b> to see only its wires, or tap a <b>numbered wire</b> to read that connection.`}
+ wireEls.forEach(w=>w.addEventListener("click",e=>{e.stopPropagation();showWire(+w.dataset.k)}));
+ bp.querySelectorAll(".comp").forEach(n=>n.addEventListener("click",e=>{e.stopPropagation();showComp(n.dataset.n)}));
+ bp.addEventListener("click",showAll);
+ const pointers=new Map();let lastPinch=0,moved=false;
+ bp.addEventListener("pointerdown",e=>{bp.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=false});
+ bp.addEventListener("pointermove",e=>{if(!pointers.has(e.pointerId))return;
+  const prev=pointers.get(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  const r=bp.getBoundingClientRect(),unit=920/r.width;
+  if(pointers.size===1){const dx=(e.clientX-prev.x)*unit,dy=(e.clientY-prev.y)*unit;
+   if(Math.abs(dx)+Math.abs(dy)>1)moved=true;tx+=dx;ty+=dy;apply()}
+  else if(pointers.size===2){const pts=[...pointers.values()];
+   const d=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y);
+   if(lastPinch)scale=Math.min(3.2,Math.max(.45,scale*d/lastPinch));
+   lastPinch=d;moved=true;apply()}});
+ const endPointer=e=>{pointers.delete(e.pointerId);if(pointers.size<2)lastPinch=0};
+ bp.addEventListener("pointerup",endPointer);bp.addEventListener("pointercancel",endPointer);
+ bp.addEventListener("wheel",e=>{e.preventDefault();zoom(e.deltaY<0?1.12:.89)},{passive:false});
+};
 window.dl=(name,text)=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/plain"}));a.download=name;a.click()};
 window.saveProj=(s,i)=>{const p=s==="tpl"?TEMPLATES[i]:s==="ai"?aiProjects[i]:ideaProjects[i];saved.push(p);localStorage.setItem("cm_saved",JSON.stringify(saved));toast("Project saved — survives refresh")};
 renderInv();
